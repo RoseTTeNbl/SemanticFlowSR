@@ -1,0 +1,118 @@
+{"epoch": 1, "active_loss": 3.499386651992798, "inactive_loss": 0.003986097968481772, "loss": 3.4995859651565553, "relative_fisher_loss": 0.9390251250267029, "elapsed_seconds": 23.53604924120009}
+{"epoch": 2, "active_loss": 3.0077490997314453, "inactive_loss": 0.008954796182515566, "loss": 3.0081968431472776, "relative_fisher_loss": 0.8049927639961243, "elapsed_seconds": 49.06790232192725}
+{"epoch": 3, "active_loss": 2.605516893863678, "inactive_loss": 0.012129889430943876, "loss": 2.6061233904361725, "relative_fisher_loss": 0.6978825902342797, "elapsed_seconds": 73.18246651487425}
+{
+  "status": "complete",
+  "out": "results/graph_flow/reference_initial_temperature/occam_mixedvars_t05_light",
+  "summary": {
+    "task_count": 200,
+    "particles": 8,
+    "learned_task_success_rate": 0.08,
+    "prior_task_success_rate": 0.07,
+    "shuffled_task_success_rate": 0.11,
+    "learned_best_r2_mean": 0.2076736843585968,
+    "prior_best_r2_mean": 0.21651000261306763,
+    "shuffled_best_r2_mean": 0.2597119864821434,
+    "learned_minus_prior_best_r2": -0.008836318254470826,
+    "learned_minus_shuffled_best_r2": -0.0520383021235466,
+    "valid_rate": 0.866875,
+    "constant_rate": 0.13312500000000005,
+    "mean_unique_expressions": 7.915
+  }
+}
+{
+  "status": "complete",
+  "out": "results/graph_flow/reference_initial_temperature/occam_mixedvars_t05_light",
+  "summary": {
+    "task_count": 200,
+    "particles": 8,
+    "learned_task_success_rate": 0.08,
+    "prior_task_success_rate": 0.07,
+    "shuffled_task_success_rate": 0.11,
+    "learned_best_r2_mean": 0.20776033967733384,
+    "prior_best_r2_mean": 0.21651000261306763,
+    "shuffled_best_r2_mean": 0.2597119864821434,
+    "learned_minus_prior_best_r2": -0.008749662935733794,
+    "learned_minus_shuffled_best_r2": -0.05195164680480957,
+    "valid_rate": 0.868125,
+    "constant_rate": 0.13187499999999996,
+    "mean_unique_expressions": 7.915,
+    "active_max_prob_start_mean": 0.2192010613565361,
+    "active_max_prob_end_mean": 0.4073649233622418,
+    "root_max_prob_start_mean": 0.1730762088811025,
+    "root_max_prob_end_mean": 0.7045418183412403,
+    "root_entropy_start_mean": 2.372511669695377,
+    "root_entropy_end_mean": 0.9947413474693895,
+    "eval_seconds": 149.326944953762,
+    "test_candidate_cache": {
+      "task_count": 200,
+      "candidate_valid_rate_mean": 0.8978125,
+      "candidate_constant_rate_mean": 0.1021875,
+      "candidate_support_success_rate": 0.295,
+      "candidate_best_r2_mean": 0.5548641708493233,
+      "candidate_unique_expression_count_mean": 31.715,
+      "target_selected_success_rate_mean": 0.06875
+    }
+  }
+}
+{
+  "status": "complete",
+  "out": "results/graph_flow/reference_initial_temperature/occam_mixedvars_t05_light",
+  "summary": {
+    "task_count": 200,
+    "particles": 8,
+    "learned_task_success_rate": 0.08,
+    "prior_task_success_rate": 0.07,
+    "shuffled_task_success_rate": 0.11,
+    "learned_best_r2_mean": 0.20776033967733384,
+    "prior_best_r2_mean": 0.21651000261306763,
+    "shuffled_best_r2_mean": 0.2597119864821434,
+    "learned_minus_prior_best_r2": -0.008749662935733794,
+    "learned_minus_shuffled_best_r2": -0.05195164680480957,
+    "valid_rate": 0.8675,
+    "constant_rate": 0.13249999999999995,
+    "mean_unique_expressions": 7.915,
+    "active_max_prob_start_mean": 0.2030100862621803,
+    "active_max_prob_end_mean": 0.29518997311651946,
+    "root_max_prob_start_mean": 0.1730762088811025,
+    "root_max_prob_end_mean": 0.7045002130419016,
+    "root_entropy_start_mean": 2.372511669695377,
+    "root_entropy_end_mean": 0.9948273457121104,
+    "eval_seconds": 164.81789157772437,
+    "inactive_fr_drift_ratio_mean": 0.7388121701637282,
+    "gt_active_probability_mean": 0.11871874942158038,
+    "gt_active_argmax_match_mean": 0.11697075772529102,
+    "test_candidate_cache": {
+      "task_count": 200,
+      "candidate_valid_rate_mean": 0.8978125,
+      "candidate_constant_rate_mean": 0.1021875,
+      "candidate_support_success_rate": 0.295,
+      "candidate_best_r2_mean": 0.5548641708493233,
+      "candidate_unique_expression_count_mean": 31.715,
+      "target_selected_success_rate_mean": 0.06875
+    },
+    "profile": {
+      "steps": 20,
+      "step_mean_seconds": 0.10804871153086423,
+      "step_p95_seconds": 0.09001856297254562,
+      "device": "cuda:0"
+    },
+    "train_candidate_cache": {
+      "task_count": 1996,
+      "candidate_valid_rate_mean": 0.8959168336673347,
+      "candidate_constant_rate_mean": 0.10408316633266533,
+      "candidate_support_success_rate": 0.21693386773547094,
+      "candidate_best_r2_mean": 0.48726460845293645,
+      "candidate_unique_expression_count_mean": 31.76553106212425,
+      "target_selected_success_rate_mean": 0.05413952905811623
+    },
+    "train_last_epoch": {
+      "epoch": 3,
+      "active_loss": 2.605516893863678,
+      "inactive_loss": 0.012129889430943876,
+      "loss": 2.6061233904361725,
+      "relative_fisher_loss": 0.6978825902342797,
+      "elapsed_seconds": 73.18246651487425
+    }
+  }
+}

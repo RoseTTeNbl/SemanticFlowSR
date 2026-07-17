@@ -1,0 +1,20 @@
+{"epoch": 1, "active_loss": 0.6870830623665825, "active_prediction_norm": 0.15582059314341934, "active_target_norm": 0.9290668126195669, "inactive_loss": 0.029386125074868184, "loss": 0.7164691903162748, "relative_fisher_loss": 0.7933060067007318, "elapsed_seconds": 7.688472301699221}
+{"epoch": 2, "active_loss": 0.6797104378929362, "active_prediction_norm": 0.5201119911507703, "active_target_norm": 0.9290586728602648, "inactive_loss": 0.14182262185204308, "loss": 0.8215330542298034, "relative_fisher_loss": 0.7846602388308384, "elapsed_seconds": 15.381344703957438}
+{"epoch": 3, "active_loss": 0.6813068306655623, "active_prediction_norm": 0.7261116709560156, "active_target_norm": 0.9283382557332516, "inactive_loss": 0.1900763453595573, "loss": 0.8713831841014326, "relative_fisher_loss": 0.7822049487440381, "elapsed_seconds": 24.273622867651284}
+{"epoch": 4, "active_loss": 0.9955009310506284, "active_prediction_norm": 0.8668590671150014, "active_target_norm": 0.9289946909993887, "inactive_loss": 0.29601773360627703, "loss": 1.2915186673635617, "relative_fisher_loss": 1.1549482261470985, "elapsed_seconds": 32.728550551924855}
+{"epoch": 5, "active_loss": 0.9718832084909081, "active_prediction_norm": 0.8907292167423293, "active_target_norm": 0.9290207540616393, "inactive_loss": 0.32279460472636856, "loss": 1.2946778028272092, "relative_fisher_loss": 1.1190212777582929, "elapsed_seconds": 40.3216294888407}
+{"epoch": 6, "active_loss": 2.2478871947387233, "active_prediction_norm": 1.3107550468994305, "active_target_norm": 0.9289575768634677, "inactive_loss": 0.8145355980668683, "loss": 3.0624227952212095, "relative_fisher_loss": 2.63644428527914, "elapsed_seconds": 47.912991877645254}
+{
+  "status": "training_rejected",
+  "reason": "relative_fisher_loss_above_zero_field_gate",
+  "epoch": 6,
+  "relative_fisher_loss": 2.63644428527914,
+  "threshold": 1.25,
+  "out": "results/graph_flow/reference_initial_temperature/occam_shared64_denoised_endpoint_512",
+  "profile": {
+    "steps": 20,
+    "step_mean_seconds": 0.1419484307989478,
+    "step_p95_seconds": 0.12782561779022217,
+    "device": "cuda"
+  }
+}

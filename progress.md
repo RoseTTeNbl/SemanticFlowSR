@@ -1019,3 +1019,11 @@
 - Selected the new algorithmic direction: continuous task-conditioned field, one expression per particle, one semantic local offspring, ESS-controlled complete-expression tilt, continuous sharp endpoint slots, finite-particle Fisher Monge assignment, and a single FM loss.
 - Wrote the durable derivation and implementation boundary in `.planning/one_step_semantic_fisher_cycle/CONDITIONAL_MONGE_POPULATION_FLOW_20260711.md`.
 - Read-only background check found that the external-baseline controller has completed normally rather than failed. The driver log ends with `[paper-complete] done`; all configured formula-dev and symbolicgpt-large JSONs are present for GP, DEAP, PySR, DSO, TPSR, E2E, LocalDiffusion, SymGPT-small, NeSymReS-small, HVAE-small, and NGGP-small, and the aggregate builder reports 55 paper rows.
+
+## 2026-07-15 Theory draft rewrite and PDF validation
+
+- Rewrote `docs/draft/theory.md` around the project-specific discrete probability-manifold construction rather than around KFRFlow or Tilt Matching.
+- Added complete derivations for the hard-expression residual expectation, tight relaxation, Fisher conditional-residual advantage, unbiased score estimator, residual-adaptive metric, strict dissipation, prescribed density bridge, potential loss, endpoint tilt, and velocity-increment loss.
+- Added practical algorithms for direct residual-bridge training, reference-field residual adaptation, and finite-step unseen-task adaptation, with an explicit mapping to current graph sampling, hard decode, active rows, and semantic evaluation.
+- Regenerated `content.tex`, rebuilt with the documented TinyTeX/latexmk flow, checked the final log for unresolved citations and layout warnings, and visually inspected every page.
+- Final artifact: `docs/draft/build/main.pdf`, 13 A4 pages. No training or source-code changes were made.

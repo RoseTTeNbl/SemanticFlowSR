@@ -1,5 +1,18 @@
 # Findings
 
+## 2026-07-12 Plain-FM multi-trace diagnosis
+
+- Same task, 8 commutative-equivalent traces, 3-layer plain Markov FM reached loss about `0.033` but only `50%` equivalent-family hit.
+- Disabling free `0/1` argument sources removed the zero-expression failure and raised family hit to `62.5%`, but correlated recombinations such as `2*x0**2` remained.
+- Canonicalizing commutative argument order raised family hit to `87.5%`; the remaining failure was a single op substitution (`square -> sin`).
+- This evidence shows multiple traces are not intrinsically wrong. The unresolved question is whether their Fisher bridges collide in state space with incompatible target velocities. Direct collision measurement is required before changing the full chart.
+- Constant terminals and bridge/mode ambiguity are separate mechanisms and require separate ablations.
+- Fixed-time collision diagnostics did not find near-zero-distance bridge collisions. With nearest coupling, the minimum different-trace state FR distance was about `0.78` for commutative variants; random coupling had larger nearest velocity-conflict ratios.
+- The original 8-trace cache contained only two unique traces, both pure `add` argument swaps. These are low-value coordinate fibers.
+- Adding a meaningful algebraic construction fiber (`square(x)` versus `mul(x,x)`) produced two genuinely different traces. Under the same 3-layer, constant-free, nearest-coupled plain FM budget it achieved `100%` active match and `100%` equivalent-family hit.
+- Therefore the construction policy should quotient pure coordinate symmetries while retaining semantically equivalent but computationally distinct graphs. Multiple traces are beneficial when they broaden construction support rather than duplicate a symmetric block labeling.
+- Result cleanup reduced `results/` from about `124 MB` to `14 MB`. All external-baseline and paper-complete baseline artifacts were preserved; 8 current collision/plain-FM diagnostic JSON files remain under `results/risk_residual/diagnostics_20260712/`.
+
 ## 2026-07-10 Baseline audit
 
 - The strict register endpoint baseline stopped after epoch 16 and wrote no checkpoint or evaluation output.
@@ -406,3 +419,192 @@
 - The remaining recovery path is reconstruction from benchmark manifests, baseline source outputs,
   root logs, and the paper-result assembly scripts. No further cleanup/refactor should proceed until
   the recoverable baseline scope is enumerated and rebuilt.
+
+## 2026-07-12 conditional reference promotion
+
+- Equivalent construction diversity is real but task-dependent: the rebuilt cache averages 1.77 traces
+  per task, has a median of 1, and reaches 5. Canonicalizing coordinate symmetries removes bridge targets
+  that differ only by commutative argument order while retaining power expansion, reassociation, CSE reuse,
+  and legal recomputation variants.
+- Typed constants solve the structural shortcut without deleting useful constants: `+1/-1` are available
+  only in the second argument of binary arithmetic and cannot be selected as a root, copy input, or unary
+  input. Free zero/one source registers are masked in the mainline.
+- Cache validation exposed a previously hidden numerical inconsistency: seeded point subsampling depended
+  on whether tensors were already on CPU or CUDA. The cache was correct; GPU training selected different
+  points. Sampling on CPU before transfer is required for exact offline-cache reproducibility.
+- The 2-step smoke produced valid nonconstant expressions but no semantic/structural success, which is the
+  expected outcome at that budget. Its value is control-flow validation: no risk residual was trained and
+  the run ended as `reference_gate_failed` rather than treating small metric changes as success.
+- A strict 3-layer/two-task fixed-source diagnostic initially produced identical expressions because the
+  pooled task embeddings had cosine similarity `0.99994`. Adding signed `X-y` and `X^2-y` cross moments
+  made the correct-condition rollout achieve 100% family hit/raw R2 while shuffled conditions achieved 0%.
+- That success did not establish source-coupling generalization. In a 6-layer gate with four training tasks,
+  three-to-four true DAG variants per task, four shared training sources, and eight unseen sources, FM loss
+  fell near `0.10` but seen-task unseen-source success was only `21.875%`; two unseen semantic tasks achieved
+  `0%`. Outputs retained common polynomial fragments but failed joint signs/arguments.
+- Therefore deterministic nearest-trace assignment removes random-label noise but does not by itself define
+  a smooth source-to-trace transport learnable from finite bridges. The current field memorizes sampled
+  bridge tubes and does not reliably infer basin membership for new sources. Scaling this coupling is blocked.
+- The register implementation already exposes the needed low-cost primitive:
+  `register_low_cost_semantic_features` computes per-action consequences from the soft register bank without
+  hard prefixes or pair enumeration. The replacement network can reshape these rows into layer/block/action
+  tokens instead of adding another semantic executor.
+- RLFM's most transferable coupling choice is fresh source resampling, not a better discrete matcher. Its
+  conditional FM samples independent Gaussian noise on every update and inference, so the learned flow defines
+  the source-to-mode partition. SemanticFlowSR should likewise sample new categorical sources and whole trace
+  atoms every batch rather than memorize a finite nearest-trace assignment table.
+- The current `ConditionalFlowTrunk` flattens all block probabilities and one global register summary before a
+  two-layer MLP. This discards layer locality and gives task condition only one weak entry point. The replacement
+  should use layer tokens, causal attention, per-action semantic rows, and repeated FiLM-like task/time injection.
+- A genuinely causal reference also needs a causal bridge target. Merely masking future network outputs while
+  supervising the standard all-block Fisher geodesic creates an objective mismatch. Each layer therefore needs a
+  monotone local clock `s_l(t)`; its blocks remain exactly at source before their window, follow their own Fisher
+  bridge during the window, and remain at target afterwards. This makes source-fingerprint preservation part of
+  the target path rather than an auxiliary penalty.
+- The first 64/16 layer-token run proved the training cost is acceptable but exposed a severe evaluation design
+  bug: post-training code launched full 64-task train evaluation before checkpoint save, causing tens of minutes
+  of CPU-bound frontier-semantic recomputation. The run was stopped at user request after all 400 updates; best
+  validation Fisher loss had improved `4.750 -> 2.329`, but no checkpoint/result was retained.
+- External encoder review: SymbolicGPT's PointNet/tNet uses pointwise 1x1 transforms followed by global max
+  pooling; NeSymReS uses induced set attention blocks plus pooling-by-multihead-attention; the diffusion SR repo
+  uses token self-attention and reports a T-Net-conditioned discrete token model as its strongest structured
+  variant. These support separating a cached task set encoder from a structured expression/graph denoiser.
+- RLFM does not use a residual-reference decomposition in its implementation. It first trains the same full
+  conditional velocity on coherent expert trajectories, then applies reward or group-advantage weights to the
+  same whole-trajectory FM error and appends online samples to expert replay. A faithful first comparison should
+  mirror this simple two-stage algorithm before reintroducing residual heads.
+# 2026-07-12 tensorized conditional-FM findings
+
+- The dominant training cost was not PointNet, attention, or the differentiable register conditioner. Before bridge tensorization, median step time was `1.073 s`, of which `1.031 s` was repeated per-task/per-particle endpoint and Fisher-bridge construction.
+- Batched target atoms and a single flattened task-particle bridge call reduced median bridge time to `0.122 s`; the full optimization step is now `0.286 s` median and `0.466 s` p95. Network forward is `0.124 s` median and backward/update `0.032 s`.
+- A 24-task, K=4, 8-step evaluation completes in `67.36 s`, satisfying the predeclared runtime gate.
+- At only 20 training steps, each of four source fingerprints decoded to exactly the same expression across all 24 conditions. This isolates the current failure as an undertrained/ignored condition, while source diversity itself remains present. Reward weighting cannot repair this unless the conditional reference first learns task-dependent endpoint changes.
+- The 20-step population was mostly too shallow (72/96), with zero GT-family or structural hits and mean target-active rank `5.13`. These values are diagnostic only; they are not a converged reference result.
+- Independent random choice among equivalent traces is not a valid reparameterization for a deterministic conditional ODE: at fixed `(theta0,D,t=0)` it produces multiple teacher velocities but supplies no corresponding latent variable at inference. The corrected coupling maps each fresh source deterministically to the nearest complete trace atom in the task family. Multimodality is retained across source basins rather than averaged inside one source.
+- The deterministic assignment is batched across tasks and synchronizes once. Its accepted 128/24 profile is mean/median/p95 `0.166/0.133/0.259 s` per optimization step.
+- Three 128/24 reference evaluations all failed the hard gate. Nearest staged FM reached unseen mean best fitted R2 `0.133`; moving/stationary-balanced staged FM reached `0.162` and showed the clearest correct-vs-shuffled separation (`0.162` vs `0.033`), but neither produced any R2>0.95 or structural hit. Complete-bridge/all-layer semantics fell to `0.063`, introduced `18.75%` constants, and also produced zero successes.
+- The latest complete-bridge samples diverge at the first active block in 79/96 cases. Legal syntax and nontrivial operation counts therefore do not imply that the construction decisions realize the conditional target. RWFM remains invalid because the reference proposal support contains no accepted high-quality task solutions.
+- Absorbing STOP plus clean-trace denoising removes the observed failure on the strict small chart. A single suffix error can no longer overwrite the root, and the network is trained to identify a coherent complete trace rather than regress unrelated block velocities.
+- Multiple equivalent constructions are compatible with a deterministic ODE when source state selects the trace basin. In the two-trace diagnostic, fixed sources split across both variants and every rollout stays inside one complete family member.
+- The analytic remaining-horizon Fisher velocity transports actual state-edge mass monotonically toward the denoiser endpoint: correct-action mass rose from roughly `0.52` at t=0 to `0.998` at t=1, while the clean denoiser prediction was already above `0.97` and condition-specific at t=0.
+- Shuffling the task condition swaps the generated plus/minus expression for every source. This is stronger evidence of condition usage than a small aggregate R2 difference and directly rejects the former source-specific fixed-expression failure mechanism on this chart.
+- Visual inspection of the final heatmap confirms that all supervised state edges brighten smoothly toward one rather than only the final block changing. The clean prediction is already nearly one-hot at t=0, while the actual noisy simplex retains source-dependent uncertainty and is transported monotonically to the selected trace.
+# 8-layer benchmark finding (2026-07-12)
+
+The clean-trace formulation passes strict small single/multi-trace and two-condition tests, but does not yet scale to broad expressions. Large-data denoising loss alone is misleading: 0.704 still corresponds to only 31.5% complete-trace recovery on fixed noisy bridges and 0% unseen exact-family recovery in free ODE rollout. Probability-edge records show that the primary bottleneck is operator prediction (terminal target rank 6.32), not argument selection (2.51). The predicted clean endpoint becomes less aligned with the target along its own rollout, demonstrating off-manifold autoregressive error amplification. Shallow `sqrt`, square, and cube expressions are consequences of early operator/STOP decisions, not evidence that additional loss terms or reward tilting are needed.
+
+The next structural change should make each layer's operator/action predictor explicitly consume the differentiable semantics of the current soft construction prefix and candidate-action outputs. The present global task embedding plus flat state tokens is adequate for small gates but does not represent the causal question "which operation improves the current register bank toward y?" on diverse tasks.
+
+Code audit found the concrete mismatch: `register_all_frontier_semantic_features_batched` evaluates each operator using the argument mixtures from the *noisy current theta*. At a high-noise source those mixtures are random, so binary operator candidate semantics are not the semantics of the clean trace that the decoder is predicting. Stable shallow unary candidates then dominate and the flat Transformer learns a dataset-frequency prior. The replacement must form a differentiable predicted clean prefix and evaluate operator candidates using the decoder's predicted clean arguments at each layer.
+
+Simply adding a task context vector to every candidate action was insufficient: embeddings and logits changed numerically, but mostly through a common shift and did not change the action argmax. Multiplicative action-wise FiLM is required so the condition changes relative candidate scores. On the strict plus/minus gate this changed complete-trace recovery from 63.8%/0% free hit to 100%/100% and restored condition sensitivity.
+
+The large run separates construction validity from conditional planning. The same chart and decoder exactly solve the strict two-task gate, so execution, STOP, and Fisher integration are not intrinsically broken. Across 226 tasks, however, validation at t>=0.5 approaches zero while t=0 stays at cross-entropy 2.1-2.3 even under low-t-heavy sampling. Thus aggregate denoising loss measures trace copying, not source-to-expression planning. Free rollout collapses into a deterministic source-specific codebook independent of D. The next target cannot be a preselected exact GT trace at t=0; it must score/lift the complete equivalent trace family or otherwise define a learnable semantic distribution without block-marginal averaging.
+
+## 2026-07-13 reward-annealed bridge audit
+
+- A finite-temperature Gibbs law `p_grammar(z) exp(-beta E_D(z))` fixes the planner contradiction:
+  reference quality means valid, diverse, condition-sensitive, and better than grammar prior, not
+  exact recovery of a cached GT route.
+- The path reverse-KL is usable because the endpoint KL is bounded by a joint stochastic-path KL.
+  Terminal energy supplies task semantics; entropy plus grammar/forward compatibility protects the
+  high-temperature reference from immediate short-expression collapse.
+- Distillation must use adjacent reverse states. A long pure-noise-to-clean bridge recreates the high
+  conditional-velocity variance and mean-field failure; local states already carry structural evidence.
+- Weighted FM and Fisher-Poisson are finite and infinitesimal implementations of the same inverse-
+  temperature step and must not both be applied in one iteration.
+- Equation 1.2 must use `(1-epsilon) one_hot(z_b) + epsilon q_source,b` on active rows; inactive rows
+  remain exactly source. Uniform bottom noise would again destroy source fingerprints.
+- The bounded first implementation is only a grammar-valid stochastic reverse policy, task-local
+  terminal energy/value baseline, and local-transition Fisher FM. Annealing, Poisson and semantic JVP
+  remain gated off.
+- Existing construction/network invariants remain binding: 8 layers, absorbing STOP, one output,
+  arity masks, typed +/-1, argument-before-operator causal semantics, nonlinear expectations,
+  PointNet task encoding, action-wise FiLM, and full probability-edge diagnostics.
+- Runtime profiling localized the first new bottleneck to repeated task calls, not symbolic execution.
+  Task x path tensorization reduced a 2-task/4-path policy step from 2.60s to 1.23s; a realistic
+  4-task/8-path/4-step batch takes 2.04s and local FM 0.16s on GPU 1.
+- Per-sample inspection found that most apparent constants were reads from padded unavailable
+  variables. Dynamic task-specific action masks reduced grammar-prior constant/invalid rates from
+  roughly 40--50% to 0% in the matched profile without adding a reward penalty.
+- Exact same-argument `sub(r,r)` and `protected_div(r,r)` are now grammar-invalid. Same-argument
+  `add` and `mul` remain legal because they encode meaningful scale and power constructions.
+- Correct and shuffled condition diagnostics now share the same source and categorical random stream
+  and swap only between tasks with the same variable count. This removes source/grammar confounding.
+- The deterministic reference is trained only on local transitions from train tasks. Every reverse
+  window has a separate held diagnostic relative to the exact zero-velocity predictor.
+- Fitted-NMSE-only monitoring shows the stochastic path objective currently optimizes the wrong
+  practical balance. At step 110, q25 improves and shuffled q25 is worse, but successful-task count
+  does not beat uniform grammar. The per-step `T(log C - log pi)` path contribution is tens of nats
+  for a complete trace while terminal fitted-NMSE is order one, so task-local normalization preserves
+  a signal dominated by grammar/entropy/length. Falling policy/value loss is therefore not evidence
+  of better symbolic regression.
+- The next correction should not be another penalty. Use the document's ESS-determined inverse
+  temperature on the sole fitted-NMSE energy, i.e. `-beta E + log C - log pi`, and report the chosen
+  beta/ESS per task. Do not resume deterministic FM until successful-task and population-hit rates
+  beat grammar on fixed common-random-number evaluation.
+- ESS scaling worked numerically (mean beta ranged roughly 6--15 and achieved ESS 0.5) but did not
+  improve fixed unseen success. This falsifies reward/path scale as the primary blocker. With only
+  16 complete traces per task, terminal fitted-NMSE supplies too little per-decision credit across an
+  8-layer joint trace; the conditional policy does not increase the regeneration rate of rare good
+  samples, especially on SymbolicGPT tasks where grammar support has zero high-R2 candidates.
+- Do not resume stochastic path actor-critic or deterministic FM from these checkpoints. The next
+  experiment must first demonstrate, on the same collected population, that a complete-trace
+  risk-seeking weighted-likelihood update can increase held-out regeneration of its top traces. If
+  even that fails, the issue is the causal policy/semantic representation rather than bridge theory.
+# 2026-07-13 DiffUCO/SDDS audit
+
+- In this project, `grammar prior` means the task-unconditional legal complete-trace sampler: it samples masked op/argument actions, respects arity, typed constants and absorbing STOP, and only receives the number-of-variables mask. It does not read `(X,y)` and is therefore the minimum proposal baseline.
+- The retained 24-task comparison shows the learned reward bridge does not beat this prior at the actual success threshold: learned solves 5/24 tasks with best-of-16 fitted `R2 > 0.95`, grammar prior solves 6/24. A better reward quantile without better task success is not acceptance.
+- DiffUCO does not supervise a chosen target solution or target route. It samples an entire reverse Markov chain from a stationary categorical prior and minimizes a tractable joint reverse-KL upper bound.
+- Its paper's Eq. 6 decomposes the temperature-scaled joint KL into: negative reverse-transition entropy, negative forward-noise log probability, and terminal problem energy. Temperature annealing removes entropy pressure near the end and makes the model mode-seeking/optimization-oriented.
+- The implementation samples a discrete state at every reverse step and accumulates the transition log probability over the whole path. REINFORCE/PPO credit is applied to path actions; the terminal energy is not projected into independent block marginals.
+- For SR, the state cannot be an unconstrained product over raw rows: it must be a causally valid partial/complete SSA trace with absorbing STOP. Otherwise SDDS would reproduce the same invalid cross-row recombination failure already observed.
+- The direct variant should therefore diffuse/generate complete discrete trace tokens. The probability-shaped variant may keep categorical parameters as state, but each reverse transition must still decode/sample a coherent causal trace and update rows conditional on the current register bank.
+- DiffUCO's Boltzmann target is mass-seeking at finite temperature and optimization-like as `T -> 0`; SR evaluation is explicitly top/risk-seeking, so the engineering adaptation should use legality-gated fitted NMSE and top-quantile advantages for policy updates/reporting rather than average energy alone.
+- Matched 32-train/8-eval, 20-update diagnostic (`K=16`, four reverse steps) gives the first evidence that representation matters:
+  - grammar prior: 3/8 tasks solved, population `R2_fit>0.95` rate 3.91%, mean fitted R2 0.3230;
+  - direct complete-trace SDDS: 4/8 solved, population hit 5.47%, mean fitted R2 0.3218;
+  - probability-shaped adaptation: 3/8 solved, population hit 4.69%, mean fitted R2 0.3020.
+- Direct generation is the only variant that strictly beats grammar prior at 20 updates, but the margin is one task and is not yet a robust gate. Its correct-condition mean fitted R2 exceeds shuffled by 0.0695, although both solve 4/8 tasks; task conditioning is present but weak.
+- All sampled reverse paths switched complete traces at every one of the three transitions in the 20-step diagnostic. This is legal under the complete-state refresh chain, but shows that the learned reverse kernel has not yet become a gradual denoiser.
+- Sample inspection still finds many shallow modes (`x0`, `x0^2`, `log|x0|`, `sin(x0)`), but no single global collapse: direct evaluation contains 100 unique expressions among 128 samples, 100% valid, 3.1% constant.
+- The probability-shaped state is currently strictly harder: it dilutes the last complete trace with previous categorical mass while providing no measurable success benefit. Fisher/probability transport should remain disconnected unless this changes under adequate training.
+- The 120-update direct run removes the apparent 20-update gain: direct and grammar both solve 3/8 with identical 3.91% population success; direct mean fitted R2 is lower (0.3109 vs 0.3230), and shuffled condition solves 4/8. The learned proposal therefore fails the grammar gate.
+- Every evaluated path changes its complete trace at all 3 reverse transitions. The exact whole-trace refresh kernel is too coarse: equality probability is negligible, so its forward log probability collapses to a near-constant grammar term and supplies no gradual-denoising credit.
+- The joint path cost has magnitude 6--48 while the terminal top tilt is at most about 8. Optimizing the joint term therefore repeats the earlier failure in which prior/path regularization dominates semantic reward. The SR adaptation must use the DSR top-risk path gradient as its active loss and retain the joint quantity only as a diagnostic.
+
+# 2026-07-13 STOP-aware trace diffusion references
+
+- DiffuSR ("Discovering Mathematical Equations with Diffusion Language Model") uses continuous Gaussian diffusion over token embeddings, a square-root noise schedule with 2000 steps, predicts clean token embeddings/tokens, and applies grammar category masks during rounding. Its useful lesson here is dense iterative refinement plus legality-constrained token projection, not its continuous latent representation.
+- DDSR ("Diffusion-Based Symbolic Regression") explicitly reports that D3PM-style perturbation of every token at every step damages expression structure. Its forward process masks exactly one previously unmasked token per step; the reverse process starts fully masked, reconstructs one token per step, and permanently preserves reconstructed tokens.
+- DDSR trains on a random diffusion time using the clean-expression token likelihood under the corrupted input. Its SR update is risk-seeking: only top-alpha expressions are used, weighted by `R-R_alpha`; token-wise GRPO clipping and a reference KL are stability additions rather than the definition of the corruption process.
+- DDSR samples each token under a validity mask derived from the current incomplete expression and terminates early when the expression is valid. It uses BFS token ordering to keep related tree nodes nearby.
+- For the SSA register chart, the closest structurally valid analogue is a causal event sequence `(op_l, used args_l, ..., STOP)`. A clean suffix mask preserves an executable prefix and has a deterministic, exactly known forward transition. Starting from a fully masked state, reverse sampling restores the frontier event and never revisits a frozen prefix.
+- Randomly masking an arbitrary internal SSA event would be closer to DDSR's literal token operation but can leave visible later register decisions dependent on missing earlier writes. The mainline should therefore use causal suffix masking; arbitrary random-mask corruption can remain a diagnostic only if masked-register semantics are explicitly represented.
+- The prior 3-step whole-trace refresh experiment is not a valid test of this process: it changed every complete trace at every step, had no local denoising state, and used far fewer steps than either reference.
+- The corrected 32-train/8-unseen experiment uses K=8, 80 population updates, four random suffix-mask denoising updates per population, and about 14.5 actual reverse events per trace.
+- Both direct and probability modes solve 5/8 unseen tasks versus grammar prior 2/8; population `R2_fit>0.95` rises from 9.38% to 17.19%, mean fitted R2 from 0.288 to 0.319, while validity stays 100% and constant rate stays 1.56%.
+- Shuffling conditions reduces learned success to 3/8 and population hit to 10.94%, demonstrating that the improvement is not only a changed unconditional grammar.
+- Direct and probability checkpoints differ (maximum parameter difference about 0.0092) but produce identical discrete samples under common random numbers at this scale. The soft-state perturbation has not yet crossed categorical decision boundaries, so neither superiority nor inferiority of the probability representation is established.
+- Frontier diagnostics show learned probability/margin increases on several solved one-variable tasks, while two-variable Jin tasks remain unsolved. The remaining bottleneck is condition/data coverage and multi-variable argument routing, not invalid corruption or whole-trace switching.
+
+# 2026-07-13 Temperature-bridge conditional flow theory
+
+- The upper-level target is the conditional Gibbs endpoint law `pi_{beta,D}(dq) proportional to exp(-beta U_D(q)) mu_D(dq)`. Its exact temperature tangent is `partial_beta pi=-(U-E_pi U)pi`, independent of the chosen flow parameterization.
+- Reverse KL is directly estimable from model/CNF samples and is mode-seeking. Forward KL requires target expectations; self-normalized importance weights from a full-support reference/proposal estimate them and are mass-covering. When the proposal already tracks `pi_beta`, the adjacent-temperature weights reduce to `exp(-delta_beta U)`.
+- Around one common law, forward and reverse KL have the same second-order expansion, so infinitesimal temperature continuation has one shared tangent even though finite-temperature projections have different mode behavior.
+- Reward defines mass change, not geometry. The mass tangent must first be pushed to a semantic law, where a weighted continuity equation and minimum-action principle define the semantic velocity. Fisher geometry is used only for the minimum-norm lift back to legal simplex tangents.
+- With semantic map `Phi_D`, the exact pushforward source is conditional energy `E[U|Phi=s]-E[U]`. The minimum-action velocity solves `div(nu grad_h psi)=(conditional_energy-mean_energy)nu`.
+- The lifted endpoint temperature field is extended to generation time with boundary `g_0=0`, `g_1=u_beta`. For the Eulerian temperature variation `g=partial_beta F o F^{-1}`, mixed derivatives give `partial_beta v=partial_t g+nabla_v g-nabla_g v`.
+- Choosing the extension that minimizes the squared field change yields the smallest bridge-compatible residual. An exact endpoint tangent plus this compatibility equation gives `F_{beta+delta,#}mu=pi_{beta+delta}+O(delta^2)` without matching or route labels.
+- The proposed autoregressive block chart is a triangular realization of the same theorem: global source noise contains all block noises, only one block evolves during its time segment, completed registers are frozen, and later block fields condition on the current semantic register state. The top-level Gibbs/temperature theory is unchanged.
+- The theory is GT-free provided the grammar/high-temperature base has full support and energies are observable. As beta tends to infinity, Gibbs mass outside any epsilon-optimal set decays exponentially; reverse KL may select a subset of optimal modes, while forward KL seeks to cover all supported optimal modes.
+
+# 2026-07-13 package cleanup audit
+
+- `semflow_sr` contains many historical algorithms, but they are still imported by dedicated scripts/tests and some support external-baseline reproducibility. Deleting them by directory would repeat the earlier over-broad cleanup failure.
+- The currently duplicated active experiment code is localized to `reward_bridge` plus `sdds`; these can be merged behind the new isolated `trace_diffusion` entry after shared chart/energy primitives are migrated. Other historical packages should remain compatibility code until their callers are retired explicitly.
+- The merged causal sampler now takes about 21 reverse events on the 8-layer chart instead of the rejected 3 whole-trace transitions. A 2-task x 4-path profile costs 2.7--2.8 seconds/update for both direct and probability modes; naive 4-task x 16-path training would therefore be too expensive.
+- The two-step profile is only a correctness/runtime check, but it confirms monotone local reveal, 100% valid expressions, no constant collapse, and correct/shuffled condition separation. Direct and probability modes intentionally produce identical discrete traces under uniform exploration and common random numbers; their state representation differs only once learned posterior probabilities affect later decisions.
+- A cost-acceptable first comparison is 32 train / 8 eval with task batch 2, K=8, 40 updates, width 64, 4 semantic probes and 32 points. Expected runtime is roughly 4--5 minutes per mode rather than 20+ minutes per mode at the earlier full batch.

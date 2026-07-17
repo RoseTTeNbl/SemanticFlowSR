@@ -44,6 +44,7 @@ branch under the updated iterative semantic endpoint-corrected bridge FM theory:
 - [superseded] Collapse the active experiment to a minimal supervised-flow baseline: this isolated the low-t/endpoint failure, but the source-conditioned bridge target is not yet a valid task-only Eulerian-flow construction.
 - [in_progress] Replace the routed/source-conditioned proposal with conditional Monge population Fisher flow: no route ID and no theta0 network condition; one expression per source rollout; one local semantic offspring per particle; expression-level Gibbs tilt; continuous sharp endpoint law; Fisher Monge assignment; one FM loss.
 - [complete] Monitor the detached external-baseline restoration job: it completed successfully and rebuilt the paper-complete aggregate with all configured external methods.
+- [complete] Rewrite `docs/draft` around discrete semantic-residual geometry: derive the tight hard-expression residual relaxation, Fisher conditional-residual gradient, residual-adaptive metric, prescribed density bridge, endpoint tilt, and both executable training algorithms; compile and visually validate the PDF.
 
 ## Constraints
 - Main construction graph: `graph_dag_edge_simplex` (`fixed_symbol_node_edges` remains an alias).

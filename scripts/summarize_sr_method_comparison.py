@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from semflow_sr.edge_flow.benchmark import with_skeleton_metrics
+from semflow_sr.eval.symbolic_metrics import with_skeleton_metrics
 from semflow_sr.eval.paper_metrics import (
     MethodSpec,
     PaperRecord,

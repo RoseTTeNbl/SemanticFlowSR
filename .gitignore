@@ -35,6 +35,22 @@ venv/
 !/results/clean_benchmark/external_baselines/symbolicgpt_large/
 /results/clean_benchmark/external_baselines/symbolicgpt_large/*
 !/results/clean_benchmark/external_baselines/symbolicgpt_large/*.json
+!/results/graph_flow/
+/results/graph_flow/*
+!/results/graph_flow/reference/
+/results/graph_flow/reference/*
+!/results/graph_flow/reference/conditional_rlfm_stage2/
+!/results/graph_flow/reference/conditional_rlfm_stage2/*.json
+!/results/graph_flow/reference/conditional_rlfm_stage2/diagnostics/
+!/results/graph_flow/reference/conditional_rlfm_stage2/diagnostics/*.json
+!/results/graph_flow/mainline/
+/results/graph_flow/mainline/*
+!/results/graph_flow/mainline/semantic_preconditioned_rlfm/
+!/results/graph_flow/mainline/semantic_preconditioned_rlfm/cleanup_manifest.json
+!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/
+!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/*.json
+!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/diagnostics/
+!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/diagnostics/*.json
 *.pt
 *.ckpt
 
@@ -42,9 +58,15 @@ venv/
 # Already tracked docs/tests remain tracked by Git; this only hides new local files.
 /prompts/
 /docs/*
+!/docs/draft/
+!/docs/draft/**
+/docs/draft/build/*
+!/docs/draft/build/.gitkeep
+/docs/draft/archive/legacy-pandoc-main.*
 !/docs/IMPROVEMENT_NOTES.md
 !/docs/RESULTS.md
 !/docs/EVAL_87_ADAPTATION.md
+!/docs/GRAPH_FLOW_INVARIANTS.md
 !/docs/superpowers/
 !/docs/superpowers/plans/
 !/docs/superpowers/plans/*.md
@@ -68,6 +90,8 @@ venv/
 !/tests/test_semantic_poisson_v5_integration.py
 !/tests/test_external_baseline_results_lock.py
 !/tests/test_trace_cache_v51.py
+!/tests/test_graph_mainline.py
+!/tests/test_graph_reference_flow.py
 
 # External clones (reference / large data; keep code-tracking out)
 /external/

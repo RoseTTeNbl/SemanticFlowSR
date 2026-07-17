@@ -40,6 +40,8 @@ _OPERATORS: list[Operator] = [
     Operator("protected_sqrt", 1, P.p_sqrt, 2.0, _sym_sqrt),
     Operator("exp", 1, P.p_exp, 2.0, sp.exp),
     Operator("tanh", 1, P.p_tanh, 2.0, sp.tanh),
+    Operator("protected_asin", 1, P.p_asin, 2.5, sp.asin),
+    Operator("protected_acos", 1, P.p_acos, 2.5, sp.acos),
 ]
 
 OPERATORS: tuple[Operator, ...] = tuple(_OPERATORS)
@@ -62,4 +64,4 @@ def default_op_subset() -> list[str]:
     compositions such as sin(x+x^2) require an intermediate add/sub register.
     """
     return ["add", "sub", "mul", "protected_div", "sin", "cos", "tanh", "square", "cube",
-            "exp", "protected_log", "protected_sqrt"]
+            "exp", "protected_log", "protected_sqrt", "protected_asin", "protected_acos"]

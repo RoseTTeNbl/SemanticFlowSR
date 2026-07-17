@@ -18,8 +18,8 @@ import numpy as np
 import sympy as sp
 from scipy.optimize import minimize
 
-from semflow_sr.edge_flow.benchmark import (
-    load_edge_flow_benchmark_tasks,
+from semflow_sr.eval.symbolic_metrics import (
+    load_benchmark_tasks,
     summarize_benchmark_records,
 )
 from semflow_sr.data.symbolicgpt_subset import load_symbolicgpt_subset_tasks
@@ -56,7 +56,7 @@ def _r2_nmse(y_true: np.ndarray, y_pred: np.ndarray) -> tuple[float, float]:
 
 
 def _load_task_map(args) -> dict[str, Any]:
-    tasks = load_edge_flow_benchmark_tasks(
+    tasks = load_benchmark_tasks(
         manifest=args.manifest,
         suites=_split_csv(args.suites),
         root=args.manifest_root,

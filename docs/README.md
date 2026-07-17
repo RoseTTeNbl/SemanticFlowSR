@@ -1,70 +1,46 @@
 # SemanticFlowSR Docs
 
-Current active line:
+The current symbolic representation is the Occam-style probability-edge graph
+in `semflow_sr/graph_flow`. The evolving flow-native theory is in:
 
 ```text
-One-Step Semantic Fisher Cycle
+docs/draft/theory.md
+docs/draft/content.tex
 ```
 
-The current runnable mainline is the `register_categorical_blocks`
-construction branch. It samples source particles, proposes complete soft
-endpoints, applies complete-expression semantic tilt, rebuilds a
-source-preserving Fisher coupling, and trains both the Fisher velocity field
-and the proposer from the same coupling:
+Runnable entries are deliberately separate:
 
 ```text
-theta0 -> G_phi(theta0, D)
-       -> complete-expression semantic tilt
-       -> Fisher source-endpoint coupling
-       -> V_psi(theta_t, theta0, D, t)
-       -> same-coupling proposer update
+scripts/train_graph_mainline.py   # SemanticFlowSR research mainline
+scripts/train_graph_rlfm.py       # RLFM comparison baseline
 ```
 
-Target-conditioned Stage1, semantic latent endpoint, token construction, and
-Stage2 endpoint correction remain historical/failed probes. They should not be
-used as current validation paths.
-
-Read in this order:
+The research entry has four explicit stages on the same nested graph/GNN:
 
 ```text
-ALGORITHM_COMPLETE_EXPRESSION_SEMANTIC_FM.md
-MATH.md
-ARCHITECTURE_COMPLETE_EXPRESSION_SEMANTIC_FM.md
-STRUCTURAL_CLOSURE.md
-DIAGNOSTIC_EXPERIMENTS_COMPLETE_EXPRESSION_FLOW.md
+python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage reference
+python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage rlfm
+python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage reaction
+python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage eval
 ```
 
-Active scripts:
+`scripts/check_graph_representation_gate.py` verifies the 133-task parser,
+compiler, coefficient fitter, and oracle graph coverage before the mainline is
+allowed to scale. The `eval` stage optionally enables bounded task adaptation
+through the configuration; it never loads GT into the field.
 
-```text
-scripts/train_complete_expression_semantic_fm.py
-scripts/run_one_step_semantic_fisher_cycle_gpu.sh
-```
+The baseline and research entries share the graph/GNN/Fisher implementation but
+reject incompatible checkpoints. The research mainline deliberately retains a
+train-only GT-reference stage; GT is absent from RLFM reaction, adaptation and
+ordinary inference.
 
-Current validation artifacts:
+Older complete-expression, register-flow, edge-flow, planner, GP-distillation,
+and trace-diffusion documents are retained only as experiment history. Their
+former code paths and launchers no longer exist and must not be treated as
+runnable methods.
 
-```text
-results/clean_benchmark_20260701/ablations/complete_expression_semantic_fm_20260707/
-```
+Compile the flow-native draft from `docs/draft` with:
 
-Preserved comparison baseline:
-
-```text
-results/clean_benchmark_20260701/ablations/clean_boundary_20260702/
-```
-
-Do not reintroduce as current mainline:
-
-```text
-target_conditioned_reference Stage1
-semantic_latent_endpoint family mass
-semantic_gradient local teacher
-collocation_mixture state sampler
-local tau_b semantic interpolation
-group-sampling semantic_improvement_stage
-endpoint_shape / denoising parameterization
-terminal anchor/prior training objective
-contrastive auxiliary loss
-fixed expression pool distribution distillation
-inactive prior supervision
+```bash
+make pdf
 ```

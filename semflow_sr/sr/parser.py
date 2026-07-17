@@ -12,6 +12,16 @@ from .ops import NAME_TO_ID
 _FUNC_MAP = {
     "sin": "sin", "cos": "cos", "tanh": "tanh", "exp": "exp",
     "log": "protected_log", "sqrt": "protected_sqrt",
+    "asin": "protected_asin", "acos": "protected_acos",
+    "protected_log": "protected_log", "protected_sqrt": "protected_sqrt",
+    "protected_asin": "protected_asin", "protected_acos": "protected_acos",
+}
+
+_STRUCTURAL_FUNCTIONS = {
+    name: sp.Function(name) for name in (
+        "add", "sub", "mul", "protected_div", "neg", "square", "cube",
+        "protected_log", "protected_sqrt", "protected_asin", "protected_acos",
+    )
 }
 
 
@@ -24,10 +34,16 @@ def parse_formula(formula: str, variables: list[str]) -> Expr:
         "exp": sp.exp,
         "log": sp.log,
         "sqrt": sp.sqrt,
+        "asin": sp.asin,
+        "acos": sp.acos,
+        "arcsin": sp.asin,
+        "arccos": sp.acos,
+        "cot": sp.cot,
         "Abs": sp.Abs,
         "abs": sp.Abs,
         "pi": sp.pi,
         "E": sp.E,
+        **_STRUCTURAL_FUNCTIONS,
     })
     s = parse_expr(
         formula,
@@ -42,6 +58,11 @@ def parse_formula(formula: str, variables: list[str]) -> Expr:
 def _from_sympy(s: sp.Expr, var_idx: dict) -> Expr:
     if s.is_Symbol:
         return Expr.var(var_idx[s])
+    if not s.free_symbols:
+        try:
+            return Expr.const(float(s.evalf()))
+        except (TypeError, ValueError):
+            pass
     if s.is_number and not s.free_symbols:
         return Expr.const(float(s.evalf()))
     if s.is_Number:
@@ -76,10 +97,31 @@ def _from_sympy(s: sp.Expr, var_idx: dict) -> Expr:
         return _general_power(base, _from_sympy(exp, var_idx))
     if isinstance(s, sp.Function):
         fname = type(s).__name__
+        if fname == "re":
+            # Symbolic-regression variables are real-valued by construction.
+            return _from_sympy(s.args[0], var_idx)
+        if fname == "im":
+            return Expr.const(0.0)
         if fname == "Abs":
             return _from_sympy(s.args[0], var_idx)
         if fname in _FUNC_MAP:
             return Expr.op(NAME_TO_ID[_FUNC_MAP[fname]], (_from_sympy(s.args[0], var_idx),))
+        if fname in {"add", "sub", "mul", "protected_div"}:
+            return Expr.op(
+                NAME_TO_ID[fname],
+                tuple(_from_sympy(arg, var_idx) for arg in s.args),
+            )
+        if fname in {"neg", "square", "cube"}:
+            return Expr.op(NAME_TO_ID[fname], (_from_sympy(s.args[0], var_idx),))
+        if fname == "cot":
+            child = _from_sympy(s.args[0], var_idx)
+            return Expr.op(
+                NAME_TO_ID["protected_div"],
+                (
+                    Expr.op(NAME_TO_ID["cos"], (child,)),
+                    Expr.op(NAME_TO_ID["sin"], (child,)),
+                ),
+            )
     raise ValueError(f"Cannot parse sympy node: {s!r}")
 
 
@@ -111,6 +153,9 @@ def _from_mul(s: sp.Expr, var_idx: dict) -> Expr:
     numerators: list[Expr] = []
     denominators: list[Expr] = []
     for arg in s.args:
+        if not arg.free_symbols:
+            numerators.append(_from_sympy(arg, var_idx))
+            continue
         if arg.is_Pow and arg.exp.is_Integer and int(arg.exp) < 0:
             base = _from_sympy(arg.base, var_idx)
             denominators.append(_positive_integer_power(base, -int(arg.exp)))

@@ -1,0 +1,50 @@
+[
+  {
+    "epoch": 1,
+    "effect_direction_norm_mean": 2.065972354263186,
+    "active_loss": 0.06874419989526359,
+    "high_t_cosine": 0.059305458154994994,
+    "mid_t_cosine": -0.024772620643489063,
+    "loss": 0.06887352182548057,
+    "relative_reaction_loss": 0.9993771314620972,
+    "correction_fisher_norm": 0.007220507141028459,
+    "low_t_relative_mse": 0.9457744471728802,
+    "high_t_relative_mse": 1.134401973336935,
+    "active_reaction_target_cosine": 0.019295943304750804,
+    "low_t_cosine": 0.025927132519864213,
+    "mid_t_relative_mse": 0.9961212538182735,
+    "inactive_loss": 0.002586447554563165
+  },
+  {
+    "epoch": 2,
+    "effect_direction_norm_mean": 2.065972369164347,
+    "active_loss": 0.07030151989420119,
+    "high_t_cosine": 0.00872158537094947,
+    "mid_t_cosine": 0.06912812264636159,
+    "loss": 0.0704332542445627,
+    "relative_reaction_loss": 0.9895055703818798,
+    "correction_fisher_norm": 0.008166350024112708,
+    "low_t_relative_mse": 0.9529445171356201,
+    "high_t_relative_mse": 1.1263353675603867,
+    "active_reaction_target_cosine": 0.04603264118924835,
+    "low_t_cosine": 0.05741426923925155,
+    "mid_t_relative_mse": 1.0089040733873844,
+    "inactive_loss": 0.0026346944700890162
+  },
+  {
+    "epoch": 3,
+    "effect_direction_norm_mean": 2.0659723486752504,
+    "active_loss": 0.062246312150818994,
+    "high_t_cosine": -0.02150716741197247,
+    "mid_t_cosine": 0.021795129287056625,
+    "loss": 0.06237879653599521,
+    "relative_reaction_loss": 0.9969935230910778,
+    "correction_fisher_norm": 0.00965065442142197,
+    "low_t_relative_mse": 0.9683019146323204,
+    "high_t_relative_mse": 1.3161368295550346,
+    "active_reaction_target_cosine": 0.04050594960245799,
+    "low_t_cosine": 0.04991977522149682,
+    "mid_t_relative_mse": 1.012825921177864,
+    "inactive_loss": 0.0026497006961108127
+  }
+]

@@ -16,6 +16,8 @@ def main() -> None:
     parser.add_argument("--val_count", type=int, default=160)
     parser.add_argument("--test_count", type=int, default=161)
     parser.add_argument("--num_vars", type=int, default=3)
+    parser.add_argument("--num_vars_min", type=int, default=None)
+    parser.add_argument("--num_vars_max", type=int, default=None)
     parser.add_argument("--num_points", type=int, default=100)
     parser.add_argument("--max_depth", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
@@ -47,6 +49,8 @@ def main() -> None:
             val_count=int(args.val_count),
             test_count=int(args.test_count),
             num_vars=int(args.num_vars),
+            num_vars_min=args.num_vars_min,
+            num_vars_max=args.num_vars_max,
             num_points=int(args.num_points),
             max_depth=int(args.max_depth),
             seed=int(args.seed),

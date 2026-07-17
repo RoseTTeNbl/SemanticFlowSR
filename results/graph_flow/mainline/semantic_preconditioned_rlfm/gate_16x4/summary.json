@@ -1,0 +1,59 @@
+{
+  "task_count": 4,
+  "before_success_rate": 0.0,
+  "after_success_rate": 0.25,
+  "before_best_r2_mean": 0.34726226329803467,
+  "after_best_r2_mean": 0.5234931409358978,
+  "positive_explained_descent_rate": 1.0,
+  "analytic_endpoint_success_rate": 0.0,
+  "analytic_endpoint_best_r2_mean": 0.34718379378318787,
+  "gt_used": false,
+  "collection": {
+    "task_count": 16,
+    "rollout_particle_count": 256,
+    "rollout_success_rate": 0.015625,
+    "rollout_r2_mean": -0.1389028646517545,
+    "explored_count": 16,
+    "explored_success_rate": 0.3125,
+    "exploration_graph_evaluations": 1456,
+    "mean_ess_ratio": 0.65034319460392
+  },
+  "effect_training": {
+    "epoch": 3,
+    "train_explained_descent": 0.10711251199245453,
+    "train_explained_fraction": 0.6175561547279358,
+    "train_error_variance": 0.14770156145095825,
+    "train_effect_variance": 0.21919140219688416,
+    "train_effect_effective_rank": 1.7643110752105713,
+    "validation_explained_descent": 0.035712722688913345,
+    "validation_explained_fraction": 0.35641399025917053,
+    "validation_error_variance": 0.09644078463315964,
+    "validation_effect_variance": 0.1733454465866089,
+    "validation_effect_effective_rank": 2.269075870513916
+  },
+  "reaction_training": {
+    "epoch": 3,
+    "effect_direction_norm_mean": 2.0659723486752504,
+    "active_loss": 0.062246312150818994,
+    "high_t_cosine": -0.02150716741197247,
+    "mid_t_cosine": 0.021795129287056625,
+    "loss": 0.06237879653599521,
+    "relative_reaction_loss": 0.9969935230910778,
+    "correction_fisher_norm": 0.00965065442142197,
+    "low_t_relative_mse": 0.9683019146323204,
+    "high_t_relative_mse": 1.3161368295550346,
+    "active_reaction_target_cosine": 0.04050594960245799,
+    "low_t_cosine": 0.04991977522149682,
+    "mid_t_relative_mse": 1.012825921177864,
+    "inactive_loss": 0.0026497006961108127
+  },
+  "representation_gate": {
+    "passed": true,
+    "train_task_count": 13,
+    "validation_task_count": 3,
+    "baseline_validation_explained_fraction": 0.19263403117656708,
+    "final_validation_explained_fraction": 0.35641399025917053,
+    "final_validation_effect_variance": 0.1733454465866089,
+    "final_validation_effect_effective_rank": 2.269075870513916
+  }
+}

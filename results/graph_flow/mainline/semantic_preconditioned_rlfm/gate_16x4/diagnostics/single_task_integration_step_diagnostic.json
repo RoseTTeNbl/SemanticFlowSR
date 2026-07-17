@@ -1,0 +1,10 @@
+{
+  "status": "field_or_basin_failure",
+  "task": "sin(exp(cos(x3)))",
+  "training_steps": 201,
+  "source_particles": 8,
+  "ode_steps": [4, 8, 16, 32],
+  "success_rate": [0.0, 0.0, 0.0, 0.0],
+  "best_r2": [0.3579995632171631, 0.3579995632171631, 0.5316118001937866, 0.5316118001937866],
+  "interpretation": "Increasing RK2 steps changes one particle modestly but never recovers the target family. The dominant error is learned field/source-basin realization, not endpoint integration resolution."
+}

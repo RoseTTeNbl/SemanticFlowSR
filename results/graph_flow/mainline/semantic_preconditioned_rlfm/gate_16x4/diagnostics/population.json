@@ -1,0 +1,10 @@
+{
+  "task_count": 16,
+  "rollout_particle_count": 256,
+  "rollout_success_rate": 0.015625,
+  "rollout_r2_mean": -0.1389028646517545,
+  "explored_count": 16,
+  "explored_success_rate": 0.3125,
+  "exploration_graph_evaluations": 1456,
+  "mean_ess_ratio": 0.65034319460392
+}

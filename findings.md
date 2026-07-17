@@ -436,3 +436,12 @@
   - the flow endpoint still does not concentrate near GT trace cells (`gt active argmax match≈0.19`, hard/sample GT hit `0`);
   - manifold gate failure means outer semantic coupling does not yet produce new training pairs;
   - therefore the next useful run should be short and R2-first, measuring population best/selected fitted R2 and GT-cell probability before any longer medium/full experiment.
+
+## 2026-07-15 Discrete semantic-residual transport theory
+
+- Replaced symbol-node differentiation with a hard-expression residual expectation on the product simplex. A soft probability graph induces a distribution over complete hard choices, so the expected semantic residual is multilinear in the edge probabilities even when the decoder and operators are non-differentiable.
+- Proved that this relaxation has no optimum-value gap: its minimum over the product simplex equals the best hard expression residual.
+- Derived the exact categorical Fisher natural gradient as an edge-wise conditional complete-expression residual advantage. The same quantity has an unbiased score estimator from a shared batch of hard expression samples and gives all edge directions at once.
+- Introduced a residual-adaptive metric that discounts action only along directions that change expected semantic residual. Its gradient flow has a strict residual-dissipation identity and a minimum-action interpretation: farther states may make larger useful moves without making residual-neutral motion cheaper.
+- Re-derived two transport branches under that geometry: a prescribed high-to-low residual density bridge with a trainable potential loss, and an endpoint residual tilt with an exact conditional velocity-increment regression.
+- Mapped both branches to the existing fixed-symbol probability graph and bounded unseen-task adaptation; no implementation code was changed in this revision.

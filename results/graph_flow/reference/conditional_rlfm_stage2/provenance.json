@@ -1,0 +1,7 @@
+{
+  "source": "results/graph_flow/mainline/endpoint_tilt_iterative/iterative_endpoint_tilt_512_stage2",
+  "checkpoint": "conditional_residual_flow.pt",
+  "sha256": "7e15678d660c48c076ed4041b42ae94b867bceedb3c8e5d565bd1a20deb2750c",
+  "role": "frozen conditional GT-reference plus accepted RLFM correction heads",
+  "gt_inference": false
+}

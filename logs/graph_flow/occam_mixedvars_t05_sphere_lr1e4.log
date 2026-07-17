@@ -1,0 +1,60 @@
+{"epoch": 1, "active_loss": 0.4407269999086857, "active_prediction_norm": 0.6219873249046505, "active_target_norm": 0.9653580467700958, "inactive_loss": 0.10477893753102581, "loss": 0.451204893887043, "relative_fisher_loss": 0.4731609647274017, "elapsed_seconds": 33.72646250016987}
+{"epoch": 2, "active_loss": 0.34792805737257004, "active_prediction_norm": 0.754197898387909, "active_target_norm": 0.965917091846466, "inactive_loss": 0.12860721656680107, "loss": 0.36078877955675126, "relative_fisher_loss": 0.37368111953139305, "elapsed_seconds": 65.1552902450785}
+{"epoch": 3, "active_loss": 0.3388843957781792, "active_prediction_norm": 0.732452424287796, "active_target_norm": 0.965599933385849, "inactive_loss": 0.11813765351474285, "loss": 0.3506981615126133, "relative_fisher_loss": 0.3628700920343399, "elapsed_seconds": 99.26606092089787}
+{"epoch": 4, "active_loss": 0.32639118821918967, "active_prediction_norm": 0.7225866467952728, "active_target_norm": 0.9652039368152618, "inactive_loss": 0.11766906028985977, "loss": 0.3381580938994885, "relative_fisher_loss": 0.3502844575345516, "elapsed_seconds": 134.0047404281795}
+{"epoch": 5, "active_loss": 0.34246579828858376, "active_prediction_norm": 0.7167191692590713, "active_target_norm": 0.9661272585391998, "inactive_loss": 0.12804552498459815, "loss": 0.3552703500688076, "relative_fisher_loss": 0.36708892017602923, "elapsed_seconds": 168.00951716816053}
+{"epoch": 6, "active_loss": 0.32211544464528563, "active_prediction_norm": 0.7140916893482209, "active_target_norm": 0.9657382671833038, "inactive_loss": 0.12154122194647789, "loss": 0.3342695666253567, "relative_fisher_loss": 0.34455214896798136, "elapsed_seconds": 205.34084647893906}
+{"epoch": 7, "active_loss": 0.2807099815681577, "active_prediction_norm": 0.7471448106765747, "active_target_norm": 0.9657822918891906, "inactive_loss": 0.11807342052459717, "loss": 0.2925173237323761, "relative_fisher_loss": 0.30079520801454784, "elapsed_seconds": 240.9159955191426}
+{"epoch": 8, "active_loss": 0.2732270196825266, "active_prediction_norm": 0.751511574625969, "active_target_norm": 0.9657033748626709, "inactive_loss": 0.10860785262286662, "loss": 0.28408780424296853, "relative_fisher_loss": 0.2933648059889674, "elapsed_seconds": 277.76453363895416}
+{"epoch": 9, "active_loss": 0.2569825622737408, "active_prediction_norm": 0.7691276160478592, "active_target_norm": 0.9657714076042175, "inactive_loss": 0.08573999774456025, "loss": 0.26555656193196775, "relative_fisher_loss": 0.2752392769679427, "elapsed_seconds": 312.4705343027599}
+{"epoch": 10, "active_loss": 0.2894531404748559, "active_prediction_norm": 0.7472500005364417, "active_target_norm": 0.965459552526474, "inactive_loss": 0.07626281228661537, "loss": 0.29707942048460245, "relative_fisher_loss": 0.3104436665996909, "elapsed_seconds": 343.9233818058856}
+{"epoch": 11, "active_loss": 0.24763509311527013, "active_prediction_norm": 0.7788713343143463, "active_target_norm": 0.9659129590988159, "inactive_loss": 0.075933988571167, "loss": 0.25522849210351706, "relative_fisher_loss": 0.26615523981302974, "elapsed_seconds": 375.8012491981499}
+{"epoch": 12, "active_loss": 0.2710196023210883, "active_prediction_norm": 0.7780583885908127, "active_target_norm": 0.9657713103294373, "inactive_loss": 0.07937274999916553, "loss": 0.27895687751472, "relative_fisher_loss": 0.2912288429737091, "elapsed_seconds": 407.84173053875566}
+{"epoch": 13, "active_loss": 0.26323805832117797, "active_prediction_norm": 0.7841709262132645, "active_target_norm": 0.9655633218288422, "inactive_loss": 0.07470825760066509, "loss": 0.2707088827416301, "relative_fisher_loss": 0.28263178614526985, "elapsed_seconds": 445.3482860340737}
+{"epoch": 14, "active_loss": 0.2569326174035668, "active_prediction_norm": 0.7967393488883973, "active_target_norm": 0.9656240603923798, "inactive_loss": 0.07824696552753449, "loss": 0.26475731408596037, "relative_fisher_loss": 0.27512343402951955, "elapsed_seconds": 482.039047670085}
+{"epoch": 15, "active_loss": 0.2266691955178976, "active_prediction_norm": 0.833876760840416, "active_target_norm": 0.9656696655750274, "inactive_loss": 0.08118002621829509, "loss": 0.23478719709813595, "relative_fisher_loss": 0.24252394530922175, "elapsed_seconds": 518.6563864769414}
+{
+  "status": "complete",
+  "out": "results/graph_flow/reference_initial_temperature/occam_mixedvars_t05_sphere_lr1e4",
+  "summary": {
+    "task_count": 200,
+    "particles": 8,
+    "learned_task_success_rate": 0.085,
+    "prior_task_success_rate": 0.07,
+    "shuffled_task_success_rate": 0.085,
+    "learned_best_r2_mean": 0.2502810260653496,
+    "prior_best_r2_mean": 0.2161065396666527,
+    "shuffled_best_r2_mean": 0.2503041151165962,
+    "learned_minus_prior_best_r2": 0.0341744863986969,
+    "learned_minus_shuffled_best_r2": -2.3089051246643067e-05,
+    "valid_rate": 0.89875,
+    "constant_rate": 0.10124999999999995,
+    "mean_unique_expressions": 7.98,
+    "active_max_prob_start_mean": 0.2030100862621803,
+    "active_max_prob_end_mean": 0.42930382456683497,
+    "root_max_prob_start_mean": 0.1730762088811025,
+    "root_max_prob_end_mean": 0.5212764892773702,
+    "root_entropy_start_mean": 2.372511669695377,
+    "root_entropy_end_mean": 1.6491694354638458,
+    "eval_seconds": 170.12483871774748,
+    "inactive_fr_drift_ratio_mean": 13.204769377931953,
+    "gt_active_probability_mean": 0.1185343493871824,
+    "gt_active_argmax_match_mean": 0.11993916776947816,
+    "training_seconds": 689.3447664300911,
+    "profile": {
+      "steps": 20,
+      "step_mean_seconds": 0.175687606446445,
+      "step_p95_seconds": 0.18380891112610698,
+      "device": "cuda"
+    },
+    "candidate_cache": {
+      "task_count": 1996,
+      "candidate_valid_rate_mean": 0.8959168336673347,
+      "candidate_constant_rate_mean": 0.10408316633266533,
+      "candidate_support_success_rate": 0.21693386773547094,
+      "candidate_best_r2_mean": 0.48726460845293645,
+      "candidate_unique_expression_count_mean": 31.76553106212425,
+      "target_selected_success_rate_mean": 0.05413952905811623
+    }
+  }
+}

@@ -1,9 +1,4 @@
-"""Synthetic expression generator and register-trace sampler.
-
-Generates random expressions over the reduced operator set, samples a probe (x,y), then
-compiles to a register trace. Each trace step is a local target sample for
-semantic-Fisher local update supervision.
-"""
+"""Synthetic expression and probe-data generation."""
 from __future__ import annotations
 from dataclasses import dataclass
 import random
@@ -11,7 +6,6 @@ import torch
 
 from ..sr.ast import Expr, eval_expr
 from ..sr.ops import NAME_TO_ID, get_op, default_op_subset
-from ..registers.compiler import compile_expr
 
 
 @dataclass
@@ -51,18 +45,3 @@ def sample_probe_xy(expr: Expr, cfg: GenConfig, rng: random.Random,
     x = torch.rand(cfg.probe_size, cfg.num_vars, generator=g) * (hi - lo) + lo
     y = eval_expr(expr, x)
     return x.to(device), y.to(device)
-
-
-def generate_trace_task(cfg: GenConfig, rng: random.Random, max_tries: int = 20):
-    """Returns (expr, trace, x, y) or None if no compilable, finite task found."""
-    allowed = [NAME_TO_ID[o] for o in cfg.ops]
-    for _ in range(max_tries):
-        expr = generate_expression(cfg, rng)
-        trace = compile_expr(expr, cfg.num_vars, cfg.K, allowed)
-        if trace is None or len(trace) == 0:
-            continue
-        x, y = sample_probe_xy(expr, cfg, rng)
-        if not torch.isfinite(y).all() or y.std() < 1e-6:
-            continue
-        return expr, trace, x, y
-    return None

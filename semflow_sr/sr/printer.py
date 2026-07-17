@@ -23,6 +23,11 @@ def to_string(expr: Expr, num_vars: int, simplify: bool = False) -> str:
     return str(s)
 
 
+def to_structural_string(expr: Expr) -> str:
+    """Losslessly serialize the protected operator AST."""
+    return _structural_string(expr)
+
+
 def simplify_sympy(expr: Expr, num_vars: int):
     syms = var_symbols(num_vars)
     try:

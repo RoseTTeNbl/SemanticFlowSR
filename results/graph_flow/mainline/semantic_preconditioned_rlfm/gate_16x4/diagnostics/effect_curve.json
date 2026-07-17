@@ -1,0 +1,54 @@
+[
+  {
+    "epoch": 0,
+    "train_explained_descent": 0.03608998656272888,
+    "train_explained_fraction": 0.24265798926353455,
+    "train_error_variance": 0.14770156145095825,
+    "train_effect_variance": 0.003288190346211195,
+    "train_effect_effective_rank": 1.8852601051330566,
+    "validation_explained_descent": 0.01939612254500389,
+    "validation_explained_fraction": 0.19263403117656708,
+    "validation_error_variance": 0.09644078463315964,
+    "validation_effect_variance": 0.005167944356799126,
+    "validation_effect_effective_rank": 1.9922562837600708
+  },
+  {
+    "epoch": 1,
+    "train_explained_descent": 0.07960043847560883,
+    "train_explained_fraction": 0.4538714289665222,
+    "train_error_variance": 0.14770156145095825,
+    "train_effect_variance": 0.054495200514793396,
+    "train_effect_effective_rank": 1.5497075319290161,
+    "validation_explained_descent": 0.028778979554772377,
+    "validation_explained_fraction": 0.2851425111293793,
+    "validation_error_variance": 0.09644078463315964,
+    "validation_effect_variance": 0.0440763421356678,
+    "validation_effect_effective_rank": 1.889485239982605
+  },
+  {
+    "epoch": 2,
+    "train_explained_descent": 0.09358450770378113,
+    "train_explained_fraction": 0.5383026003837585,
+    "train_error_variance": 0.14770156145095825,
+    "train_effect_variance": 0.13394416868686676,
+    "train_effect_effective_rank": 1.5985066890716553,
+    "validation_explained_descent": 0.03416498005390167,
+    "validation_explained_fraction": 0.339491605758667,
+    "validation_error_variance": 0.09644078463315964,
+    "validation_effect_variance": 0.09916869550943375,
+    "validation_effect_effective_rank": 2.1886727809906006
+  },
+  {
+    "epoch": 3,
+    "train_explained_descent": 0.10711251199245453,
+    "train_explained_fraction": 0.6175561547279358,
+    "train_error_variance": 0.14770156145095825,
+    "train_effect_variance": 0.21919140219688416,
+    "train_effect_effective_rank": 1.7643110752105713,
+    "validation_explained_descent": 0.035712722688913345,
+    "validation_explained_fraction": 0.35641399025917053,
+    "validation_error_variance": 0.09644078463315964,
+    "validation_effect_variance": 0.1733454465866089,
+    "validation_effect_effective_rank": 2.269075870513916
+  }
+]

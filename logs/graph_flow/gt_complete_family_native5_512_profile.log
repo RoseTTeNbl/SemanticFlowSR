@@ -1,0 +1,22 @@
+{
+  "status": "profile_only",
+  "profile": {
+    "steps": 20,
+    "warmup_steps_excluded": 2,
+    "cold_start_seconds": 9.86359890177846,
+    "step_mean_seconds": 7.00699674229448,
+    "step_p95_seconds": 11.406338325701654,
+    "device": "cuda"
+  },
+  "cache": {
+    "task_count": 512,
+    "candidate_valid_rate_mean": 0.8306884765625,
+    "candidate_constant_rate_mean": 0.1693115234375,
+    "candidate_support_success_rate": 0.068359375,
+    "candidate_best_r2_mean": 0.31782935361843556,
+    "candidate_unique_expression_count_mean": 32.0,
+    "candidate_r2_mean": -0.26632920915290015,
+    "bootstrap_available_rate": 0.84765625,
+    "bootstrap_fitted_r2_mean": 0.9999976821484104
+  }
+}

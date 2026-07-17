@@ -1,0 +1,80 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{CJKutf8}
+\usepackage{CJKspace}
+
+\usepackage[margin=2.35cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,longtable,array,calc}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[round,authoryear]{natbib}
+\usepackage[hyphens]{url}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{}
+\usepackage[
+  colorlinks=true,
+  linkcolor=blue,
+  citecolor=blue,
+  urlcolor=blue,
+  bookmarks=false
+]{hyperref}
+
+\input{glyphtounicode}
+\pdfgentounicode=1
+
+\setlength{\emergencystretch}{3em}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{1}
+\setlist{nosep}
+\urlstyle{same}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  columns=fullflexible,
+  breaklines=true,
+  keepspaces=true,
+  frame=single,
+  framerule=0.2pt,
+  xleftmargin=0.5em,
+  xrightmargin=0.5em
+}
+
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+\title{端点奖励时钟下的离散概率流匹配\\
+{\large 一次性终点评估、条件 Fisher 度量与闭式流形插值}}
+\author{SFSR Theory Note}
+\date{2026-07-15}
+
+\hypersetup{
+  pdftitle={Endpoint-Reward-Clocked Flow Matching on Discrete Probability Shapes},
+  pdfauthor={SFSR Theory Note},
+  pdfsubject={Closed Fisher interpolants and endpoint-only reward adaptation on product probability simplices}
+}
+
+\begin{document}
+\begin{CJK*}{UTF8}{gbsn}
+\sloppy
+
+\renewcommand{\contentsname}{目录}
+\renewcommand{\refname}{参考文献}
+
+\maketitle
+\tableofcontents
+\clearpage
+
+\input{content}
+
+{\footnotesize
+\setlength{\bibsep}{2pt}
+\bibliographystyle{plainnat}
+\bibliography{references}
+}
+
+\end{CJK*}
+\end{document}

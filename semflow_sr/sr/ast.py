@@ -15,7 +15,7 @@ from .ops import OPERATORS, NAME_TO_ID, get_op
 
 @dataclass(frozen=True)
 class Expr:
-    kind: str                       # "var" | "const" | "op"
+    kind: str                       # "var" | "const" | "coeff" | "op"
     var_index: Optional[int] = None
     value: Optional[float] = None
     op_id: Optional[int] = None
@@ -27,6 +27,10 @@ class Expr:
 
     @staticmethod
     def const(v: float) -> "Expr": return Expr("const", value=float(v))
+
+    @staticmethod
+    def coeff(i: int, initial: float = 1.0) -> "Expr":
+        return Expr("coeff", var_index=int(i), value=float(initial))
 
     @staticmethod
     def op(op_id: int, children: tuple["Expr", ...]) -> "Expr":
@@ -46,14 +50,25 @@ class Expr:
         return 1 + sum(c.complexity for c in self.children)
 
 
-def eval_expr(expr: Expr, X: torch.Tensor) -> torch.Tensor:
+def eval_expr(
+    expr: Expr,
+    X: torch.Tensor,
+    coefficient_values: torch.Tensor | None = None,
+) -> torch.Tensor:
     """Numeric (protected) evaluation. X: [m, d] -> [m]."""
     if expr.kind == "var":
         return X[:, expr.var_index]
     if expr.kind == "const":
         return torch.full((X.shape[0],), float(expr.value), dtype=X.dtype, device=X.device)
+    if expr.kind == "coeff":
+        value = (
+            torch.as_tensor(float(expr.value), dtype=X.dtype, device=X.device)
+            if coefficient_values is None
+            else coefficient_values[int(expr.var_index)].to(dtype=X.dtype, device=X.device)
+        )
+        return value.expand(X.shape[0])
     op = get_op(expr.op_id)
-    args = [eval_expr(c, X) for c in expr.children]
+    args = [eval_expr(c, X, coefficient_values) for c in expr.children]
     return op.fn(*args)
 
 
@@ -62,6 +77,8 @@ def to_sympy(expr: Expr, var_symbols: list[sp.Symbol]) -> sp.Expr:
         return var_symbols[expr.var_index]
     if expr.kind == "const":
         return sp.Float(expr.value)
+    if expr.kind == "coeff":
+        return sp.Symbol(f"c{int(expr.var_index)}")
     op = get_op(expr.op_id)
     args = [to_sympy(c, var_symbols) for c in expr.children]
     return op.sympy_fn(*args)

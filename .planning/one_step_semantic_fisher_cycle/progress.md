@@ -1,5 +1,55 @@
 # Progress
 
+## 2026-07-12 bridge-collision continuation
+
+- Stopped reward/GT-anchor correction tuning and returned to the same-task multi-trace plain-FM gate.
+- Added last-non-KEEP output, optional constant-free argument masks, canonical commutative traces, and validated checkpoint selection to the diagnostic path.
+- Measured 3-layer equivalent-family hit: 50% with commutative variants and constants, 62.5% without constants, 87.5% with constant-free canonical arguments.
+- Began a dedicated phase to quantify bridge-state collisions and clean only historical mainline result artifacts while preserving external baselines.
+- Implemented collision-only diagnostics with fixed-time state FR distance, target-velocity disagreement, collision ratio, and nearest-pair records.
+- Compared nearest versus random coupling for commutative variants; nearest coupling reduced velocity-conflict ratios and no near-zero state collision was observed.
+- Added algebraic trace variants for diagnostic construction fibers. `square(x)`/`mul(x,x)` multi-trace plain FM reached 100% family hit under the same 3-layer budget.
+- Added explicit chart controls for constant sources and commutative trace variants plus cache-signature coverage.
+- Cleaned historical mainline result directories using `RESULT_CLEANUP_20260712.md`; protected baseline trees remain intact.
+- Validation passed: focused suite `39 passed`, then updated focused suite `16 passed`; no SemanticFlowSR training process remains active.
+
+## 2026-07-12 multi-data layer-token reference
+
+- Inspected the local RLFM implementation. It resamples Gaussian source noise per batch/inference, weights whole coherent trajectory bridges, compares multiple generated samples within each condition, injects condition throughout a structured 1D U-Net, and appends online data rather than replacing expert replay.
+- User authorized replacing the current flattened conditional network. New active phase is a fresh-source, complete-trace-distribution conditional FM reference with causal layer tokens and low-cost current-node semantics.
+- Replaced the flatten MLP with a three-block causal layer-token network. Each token carries op/arg probabilities and ten low-cost per-action semantic features; task/time condition modulates every token block and future tokens cannot influence earlier layers.
+- Added a layer-window Fisher teacher path and matching output gates. Future layers remain exactly at source before their construction window, while completed layers stop drifting afterward.
+- Changed conditional-reference bootstrap from persistent nearest-trace assignments to newly sampled sources and whole equivalent traces on every optimization batch. Validation uses a fixed independent source/trace draw only for checkpoint selection.
+- Added causal source-preservation and future-token leakage tests. Focused reference/cache suite passes (`22 passed`).
+- The first integration smoke exposed `vmap` incompatibility with multi-head attention; replaced it with native batched attention over stacked particle tokens while retaining one task encoding.
+- Reduced ODE semantic work from all layers/actions to the single active frontier. A 4/2 two-step end-to-end smoke completed in about 34 seconds and stopped correctly at the reference gate.
+- Added the single authorized 64/16 low-configuration runner: width 128, four tasks x two fresh sources per update, 400 maximum steps, K=4 evaluation, and no outer update. Expanded focused suite passes (`38 passed`).
+- The 64/16 run completed all 400 reference updates. Validation Fisher loss improved from `4.750` to `2.329`; the best checkpoint was at the final step.
+- A retained legacy behavior then evaluated all 64 training tasks at K=4 and 16 RK2 steps before saving the checkpoint, making post-training diagnostics much slower than training. The source is fixed for future runs by stratifying train diagnostics to 16 tasks; the active process must finish once so the trained state is not lost.
+- User stopped the excessive evaluation; the process was terminated after training, before checkpoint save. No result is claimed from that run. Further implementation is paused for a simplified RLFM-faithful redesign plan.
+- User approved the tensorized conditional-FM plus RLFM plan. Execution restarts from runtime profiling, not from another long training run.
+- Tensorized the conditional-reference hot path across tasks and particles: frontier register semantics, Fisher bridge geometry, target construction, PointNet task encoding, and FM loss now use batched kernels. Scalar/batched numerical and gradient checks pass.
+- Added checkpoint-before-evaluation plus isolated training/evaluation profiling modes. The accepted profile at task batch 8 x source batch 8 reports optimization mean/median/p95 `0.373/0.286/0.466 s`; the 24-task, K=4, 8-step unseen evaluation took `67.36 s`.
+- The deliberately undertrained 20-step profile generated the same four source-specific expressions for every task. This is early condition failure/source dominance, not evidence for a reward update or a successful model.
+- Rebuilding a canonical-disjoint cache with 180 SymbolicGPT train candidates and 48 eval candidates. Reference training remains blocked unless at least 128 train and 24 unseen records validate.
+- The expanded cache completed with 164 train and 48 eval records (212 total), including 88 multi-trace tasks.
+- Stopped the first 128/24 run at 300 steps after auditing its coupling: independent random equivalent-trace draws leave a hidden route variable at fixed `(theta0,D)` and therefore recreate the conditional-mean problem at the source boundary.
+- Replaced random trace draws with a fresh-source, deterministic nearest-Fisher trace-family reparameterization. Batched assignment reduced the accepted step profile to mean/median/p95 `0.166/0.133/0.259 s`; focused tests pass (`25 passed`).
+- Started the corrected 128/24 reference run at `results/risk_residual/conditional_reference_nearest_128x24_seed20260712`; RWFM remains blocked on its reference gate.
+- Corrected nearest-coupled staged reference completed but failed: 0/24 unseen task successes, zero GT/structure hits, and correct/shuffled conditions were nearly identical. The checkpoint and full sample tables were retained.
+- Reweighted the same FM expectation so moving blocks and exact-zero stationary blocks are normalized separately. This modestly increased condition sensitivity but still yielded zero successes and zero structural hits; it did not justify RWFM.
+- Removed the overlapping hand-written layer windows and evaluated a diffusion-style complete Fisher bridge with one-pass semantics for every layer. The best validation FM value improved to `1.029`, but free rollout again had zero successes/structure hits, first divergence at block 0 for 79/96 samples, and 18.75% constant collapse.
+- Reference gate is conclusively failed. RWFM/reward collection was not started. The next admissible architecture is endpoint/clean-trace denoising with an analytic Fisher velocity, not another loss-weight or semantic-module sweep.
+- User authorized destructive cleanup outside the canonical baseline tree. `results/` now contains only `results/clean_benchmark` (13 MB); all risk/reference/profile and temporary baseline-restore result trees were removed.
+- Added a clean absorbing-STOP trace parameterization. STOP is illegal before the first operation, is supervised once after the root, and makes all suffix decisions irrelevant to decoding.
+- Added a structured probability-token denoiser with PointNet task conditioning, all-layer register/action semantics, complete-trace cross entropy, deterministic source-to-trace assignment, and an analytic remaining-horizon Fisher velocity. The public velocity accepts only `(theta,X,y,t)`.
+- Added exact tests for suffix overwrite immunity, STOP legality, source/noise endpoint consistency, block-tangent analytic velocity, and route-free inference. New denoiser/cache suite passes (`16 passed`).
+- Single-task/single-trace gate passed: teacher recovery `1.0`, free-rollout family hit `1.0`, 8/8 raw R2 `1.0`, correct absorbing STOP layer for every source.
+- Same-task/two-trace gate passed: teacher and rollout family hit `1.0`; source population realizes both canonical-square and expanded-multiplication trace variants while decoding the same exact expression. No block-marginal recombination occurred.
+- Two-task conditional gate passed: correct conditions yield 16/16 exact expressions and both trace variants; shuffled conditions yield the opposite task expression and zero target-family hits, proving condition control.
+- Probability-edge monitoring now records full clean-prediction and evolving-state distributions for every supervised block and ODE time. For source 0, mean correct state-edge mass rises from `0.536 -> 0.998` on plus and `0.516 -> 0.998` on minus; rank converges to 1. Heatmaps and JSONL were written.
+- Replaced the standard GPU/bootstrap launchers with clean denoising gates and removed old risk-residual trainer/module, three old diagnostic scripts, two old launchers, and their tests. Focused denoiser/cache/Fisher suite passes (`29 passed`).
+
 ## 2026-07-11
 
 - Switched from algorithm cleanup back to external baseline restoration because the user requested a
@@ -363,3 +413,112 @@
 - Detached medium run launched on physical GPU 3. Wrapper PID `3310329`, Python PID `3310370`, tag
   `v4_lineage_medium_gpu3_3iter_20260711_codex`; startup log and exact CLI were verified. Initial GPU
   allocation was ~258 MiB while data/compiler setup began.
+- Implemented the conditional-reference promotion mainline: a task-conditioned reference field with a
+  shared task/state trunk, source-local nearest equivalent-GT trace targets, and frozen lightweight
+  residual heads. The risk outer loop is gated behind the 32/8 reference criteria and cannot start after
+  a failed reference evaluation.
+- Rebuilt the strict offline trace cache for the no-readout last-write chart with canonical commutative
+  arguments and typed `+1/-1` actions. It contains 95 verified task records (69 cached train candidates,
+  26 cached eval candidates); 42 tasks contain more than one distinct construction and the maximum is 5.
+- Fixed device-dependent support/query subsampling: row selection now occurs on CPU before tensors move
+  to CUDA. This removed a real cache/training reproducibility failure caused by CPU and CUDA `randperm`
+  producing different samples for the same seed. Evaluation now uses the same documented cache seed.
+- Added canonical-expression leakage filtering before stratified eval selection. A 4/2 end-to-end GPU
+  smoke completed and correctly stopped at the reference gate after only two optimization steps.
+- Focused compiler/cache/Fisher/conditional-reference tests pass (`43 passed`). Started only the allowed
+  32/8 reference gate on physical GPU 2 (PID `2377842`); 96/24, outer correction, and medium remain blocked.
+# 2026-07-12: 8-layer large-data clean-trace denoising
+
+- Rebuilt the cache for an 8-layer, 13-register, no-readout SSA chart: 347 train and 93 eval cached tasks, 440 records total.
+- Added isolated training and evaluation profiling. Training is 0.433 s/step mean (p95 0.487) for 8 tasks x 4 sources. A 24-task x 4-source x 8-step rollout is 77.3 s.
+- Ran 256 train / 48 requested eval, 2,000 steps, 8-task batches and 4 sources. Exact canonical filtering left 33 usable unseen eval tasks.
+- Fixed validation loss fell from 2.042 to 0.704. The large-data gate nevertheless failed: teacher-forced complete-trace recovery 31.5%, train free family hit 13.5%, unseen free family hit 0%, unseen fitted-R2>0.95 population rate 1.5%.
+- Full probability-edge trajectories are in `results/denoising_diagnostics/benchmark_l8_256x48.trajectory.jsonl`; summary and rows are in the adjacent JSON, and representative heatmaps in the PNG.
+- Failure localization: operator target terminal rank 6.32 versus argument rank 2.51. Mean clean target probability declines during free rollout (0.301 at t=0 to 0.275 at t=1), while the state edge rises only 0.142 to 0.275. Later layers degrade most. Outputs collapse mainly to shallow unary/power expressions.
+- Conclusion: ODE integration moves edges, but the denoiser is not a sufficiently accurate conditional complete-trace predictor, especially for operators after an imperfect prefix. Do not add reward correction or run medium yet.
+- Follow-up audit localized a parameterization bug: operator semantic features were computed from noisy-theta argument mixtures, not the predicted clean arguments. Began replacement with a layer-causal clean-register decoder and a GT-complete per-sample result schema.
+- Replaced the flat Transformer decoder with a fixed-depth causal clean-register decoder. It predicts arguments from the current clean bank, evaluates all operator candidates on those predicted arguments, writes a soft clean register, and uses task/context FiLM for action-relative conditioning.
+- Balanced the single cross-entropy across operator versus active argument blocks; no auxiliary loss was added.
+- The first additive-condition implementation failed the two-task gate because task changes mostly produced action-common logit shifts. Action-wise FiLM fixed this: two-task teacher recovery and free ODE GT-family hit reached 100%, while shuffled conditions generated the wrong task expression.
+- Tensorized task x particle training is numerically equivalent to independent decoding and reduced the new decoder from 1.29 s/step to 0.230 s/step (p95 0.252). Focused suite now has 30 passing tests.
+- Standardized sample output rows to include ground truth, complete cached GT trace family, prediction, raw/fitted R2, matched traces; probability-edge rows include GT target key and final predicted expression/R2.
+- Launched the identical requested 256/48 configuration in tmux `semflow_causal_l8`; effective cache-disjoint counts are 226/32. At step 300 validation denoising loss improved from 2.060 to 0.758. Best checkpoints are written immediately.
+- Completed the causal semantic large run. Best aggregate validation was 0.611, teacher-bridge complete recovery 60%, but train and unseen free-rollout GT-family hit were both 0%; unseen fitted-R2>0.95 was 0%. Fixed sources emitted nearly task-independent modes (`x0**2`, `protected_log(x2)`, `square(x1)`, and a few deep exp/mul forms).
+- Added per-time validation and within-batch time stratification. Balanced time sampling exposed that t>=0.5 becomes nearly trivial while t=0 remains around CE 2.1-2.3. A low-t-heavy schedule did not lower t=0 after 800 steps and was stopped; incomplete artifacts were removed.
+- The retained formal result schema contains GT and full trace families in every sample row and GT target keys in every edge trajectory row. Results were reduced to completed comparison runs and passed structural gates only.
+- Began the complete trace family planner implementation. Audit confirmed that family-kernel/set-NLL primitives exist only as standalone utilities while the active trainer still creates every bridge from `nearest_trace_family`; the new work starts by separating family scoring from bridge generation.
+- Added `semflow_sr.flow.trace_family`: arity-aware complete-trace log probability, duplicate-normalized family log-mean-exp/NLL, quadratic-time Fisher route evidence, complete-trace responsibilities, and deterministic MAP selection.
+- Added shared-backbone planner/denoiser heads, teacher-forced family scoring, EMA deterministic complete-trace selection, planner family/swap/free-distillation losses, and a planner-only checkpoint/evaluation path. Recovery/flow now reject missing planner checkpoints.
+- Added six focused family-planner tests; the combined clean trace, family, semantic quotient, cache, and Fisher suite passes (`55 passed`).
+
+## 2026-07-13 reward-annealed reference restart
+
+- Retired complete-family planning as the mainline after condition sensitivity was traced to direct
+  GT-family supervision rather than reward-grounded semantic discovery.
+- Read the full reward-annealed semantic bridge theory and mapped stochastic path KL, local Fisher
+  distillation, finite-temperature weighting, and the Poisson limit to current code.
+- Fixed the implementation scope to weak stochastic reference plus local Fisher reference velocity.
+  Later temperature annealing and semantic lift remain blocked by explicit gates.
+- Added `semflow_sr/reward_bridge` with source-shaped noise, source-preserving trace atoms, causal
+  complete-trace policy, task-local actor-critic/PPO objective, stable semantic energy, local Fisher
+  geometry and a separate structured reference velocity field.
+- Added `scripts/train_reward_bridge_reference.py` and switched the default GPU launcher to it. The
+  old family planner now requires both an explicit `--stage` and diagnostic environment opt-in.
+- Added task x path batching, task-specific variable masks, non-reflexive sub/div grammar, stable
+  affine fitting, common-random-number condition swapping, full stochastic/deterministic sample rows,
+  per-block probability-edge snapshots and per-window relative-Fisher diagnostics.
+- Focused plus geometry regressions pass (`60 passed`); shell syntax, Python compile and `git diff
+  --check` pass. CPU and GPU profiles complete without writing repository results.
+- Launched the formal 32-train/8-unseen weak-reference gate on physical GPU 1 in tmux
+  `reward_bridge_ref_32x8`. The first 64-sample population is 100% valid, 7.8% constant and has 41
+  unique expressions; these are support diagnostics only, not a passed learning result.
+- Stopped that run at stochastic step 180 before reference FM when the user replaced the compound
+  energy. Its incomplete log/output were removed. Simplified energy to binary legality plus fitted
+  NMSE only, added an affine-equivalence test, and increased the next gate to 128/24 tasks.
+- Launched the replacement 128-train/24-unseen run on physical GPU 1 in tmux
+  `reward_bridge_ref_128x24`. Step 1 reports 100% valid, 1.56% constant, 100 unique expressions in
+  the 128-sample training batch, and fitted-NMSE energy median 1.222. These are initial diagnostics.
+- That first launch crashed after step 1 from nonfinite gradients in differentiable semantic
+  candidates. Stopped/cleaned it, bounded protected semantics, detached semantic observations from
+  cross-action gradients, and added pre-step finite checks. A 10-PPO-update GPU stability run passed.
+- Restarted the 128/24 run in the same tmux after the fix. New step 1 is 100% valid, 1.56% constant,
+  97 unique expressions, and fitted-NMSE median 1.114; no numerical error has appeared.
+- Continuous monitoring caught three additional issues and fixed them before resuming: PPO ratio
+  overflow before clipping, overflow-prone task-group standard deviation, and large-finite Feynman
+  affine/NMSE reductions. Full-batch step-11 stability and step-20 checkpoint resume passed.
+- Moved endpoint reward execution to cached CPU task tensors, eliminating repeated CUDA-to-Python
+  synchronization and restoring 4.64s median full-batch policy updates.
+- Stopped at checkpoint step 110 after fixed 24-unseen evaluation showed the quality gate failed:
+  stochastic q25 fitted-NMSE improved `0.869 -> 0.774` versus grammar, but best-of-16 R2>0.95 task
+  success fell from grammar `6/24` to learned `5/24`; population hit changed only `3.13% -> 3.65%`.
+  The retained diagnostic is `results/reward_bridge_diagnostics/reference_128x24_fitnmse_step110_diagnostic.json`.
+- Added ESS-controlled inverse temperature and tested a fresh 128/24 run for 40 updates. It also
+  failed: stochastic q25 fitted-NMSE `0.897` versus grammar `0.869`, best-of-16 success `5/24`
+  versus grammar `6/24`, and population R2>0.95 `3.39%` versus `3.13%`. No training remains active;
+  diagnostic retained as `reference_128x24_fitnmse_ess40_diagnostic.json`.
+# 2026-07-13 SDDS reset
+
+- Defined grammar prior precisely and checked retained comparison: current reward bridge is below grammar prior in solved-task count.
+- Read DiffUCO `REINFORCE_Trainer.py`, `PPO_Trainer.py`, `ForwardKL_Trainer.py`, categorical/annealed noise classes, model sampling code, and the paper derivation of the joint variational upper bound.
+- Decision: implement matched direct-discrete and probability-shaped coherent-trace reverse generators before reconnecting Fisher flow; retire the planner mainline.
+- Added complete-trace grammar-refresh kernel, direct hard-trace state, probability-shaped coherent atom update, and top-quantile risk weights.
+- Added the matched `train_sdds_trace.py` entry and focused tests. The first test command used a shell without `pytest`; reran in the `semflow` environment. One assertion used exact float equality for `0.9`; changed it to a tolerance after 13/14 tests passed.
+- Focused SDDS/reward tests pass: 14 passed.
+- GPU1 profile: direct and probability-shaped both run at about `1.84 s/step` p95 for 2 tasks x 8 paths x 3 reverse steps. Both remained finite and generated valid expressions; two updates are only a runtime/numerical check.
+- Removed the obsolete GT-family planner/denoiser entry, planner-family primitives/tests, and disconnected semantic-quotient prototype. Repointed the gate launcher to the matched direct/probability SDDS comparison.
+- Focused compiler/cache/SDDS tests after cleanup: 26 passed.
+- Completed equal-budget 32/8, 20-update diagnostics for both state representations. Direct solves 4/8 versus grammar 3/8; probability-shaped solves 3/8. Results and full per-sample reverse paths are in `results/sdds_trace/diagnostic_32x8_seed20260713/`.
+- Completed the 120-update direct run: it falls back to grammar-level success and fails condition sensitivity; stopped the redundant 120-update probability run after its first step because its 20-update result was already inferior.
+- Changed the active update to the exact DSR-style top-risk complete-path gradient. Non-top paths now have zero gradient; the SDDS joint cost remains a logged diagnostic rather than an optimized term.
+- Strict risk-path 20-update direct run also fails: 3/8 solved (equal to grammar), mean fitted R2 0.161 versus grammar 0.323. This rejects both the joint-path and top-only formulations in their current whole-trace-transition form.
+- Extracted task loading/evaluation into `semflow_sr/sdds/benchmark.py`, deleted the obsolete reward-bridge trainer entry, and removed unused reward-temperature controls from the strict risk objective.
+- Renamed the active network to `CompleteTracePolicy` and deleted the unused distilled `StructuredReferenceVelocity`; active launchers now expose only structured discrete trace generation.
+- Extracted both DiffSR PDFs. DiffuSR uses long continuous embedding diffusion plus grammar-masked rounding; DDSR uses one-token random masking, frozen reconstructed tokens, validity masks, and top-risk token likelihood/GRPO.
+- Audited package imports. Broad historical directories remain referenced by tests and baseline scripts; cleanup will target only the overlapping active `reward_bridge`/`sdds` path and generated caches, not compatibility modules.
+- Merged active policy, geometry, energy, benchmark and corruption code into `semflow_sr/trace_diffusion`; deleted the old `reward_bridge` and `sdds` packages/entry/tests, cleared generated `__pycache__`, and added a package map distinguishing active code from compatibility research modules.
+- Implemented deterministic STOP-aware suffix deletion, one-frontier reverse reveal, frozen prefix sampling, direct-token state and soft posterior state. Added an isolated trainer and launchers; focused suite passes 18 tests.
+- GPU1 direct/probability profiles both completed: about 2.7--2.8 s/update at 2 tasks x 4 paths, mean 21 reverse events, 100% valid. Selected the 32/8 low-compute comparison configuration before any larger run.
+- Fixed finished-row diagnostic padding, logged exact sampling probability/entropy/margin, and reused each collected top population for four random suffix-mask updates.
+- Completed matched 32/8 runs: direct and probability both pass grammar prior (5/8 vs 2/8 solved; 17.19% vs 9.38% population success). Correct conditions outperform shuffled conditions. Results are isolated under `results/trace_diffusion/causal_32x8_epochs4_seed20260713/`.
+- Launched the gated 96-train/24-unseen direct run in tmux `trace_diffusion_96x24` on physical GPU1. Python PID 3177304, output `results/trace_diffusion/causal_96x24_epochs4_seed20260713/direct.json`, log `logs/trace_diffusion/causal_96x24_epochs4_direct.log`. Step 1 completed with 100% valid expressions; probability scale-up remains blocked until direct finishes above grammar.
+- Paused all code changes for the requested theory phase. Audited the existing flow-native draft plus DiffUCO reverse-joint-KL and forward-KL importance-sampling derivations. Formalized the common infinitesimal temperature tangent, semantic minimum-action lift, bridge-compatible field derivative, and triangular autoregressive block realization.

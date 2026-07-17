@@ -1,0 +1,15 @@
+{
+  "status": "passed_local_two_basin_gate",
+  "task": "sin(exp(cos(x3)))",
+  "family_size": 2,
+  "source_particles": 16,
+  "basin_assignment": "first_construction_row_position_threshold",
+  "basin_histogram": [5, 11],
+  "free_rollout_success_rate": 0.9375,
+  "basin_success_rate": [1.0, 0.9090909090909091],
+  "expressions": {
+    "correct": "sin(exp(cos(x3)))",
+    "single_failure": "sub(sin(exp(cos(x3))),exp(cos(x3)))"
+  },
+  "interpretation": "Two complete equivalent DAG modes can be learned simultaneously when source basins are adjacent and the coupling is smooth. The remaining error is a local deep-edge deviation, not cross-basin averaging or shallow collapse."
+}
