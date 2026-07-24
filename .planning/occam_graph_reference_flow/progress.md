@@ -1,5 +1,13 @@
 # Progress
 
+## 2026-07-19 distributional semantic quotient refactor
+
+- Read the revised theory and audited the active mainline/source and result trees.
+- Corrected one interpretation before implementation: a low condition gap is not
+  evidence of a vertical reference until `J v_ref` is explicitly removed/measured.
+- Added a staged refactor and cleanup plan.  No source or result deletion has been
+  performed yet.
+
 ## 2026-07-15 small-data density numerical audit
 
 - Ran a real GPU profile on GPU3 without touching the resident process. New p95:
@@ -776,6 +784,22 @@
   selection. Do not start middle-temperature reference training or medium until
   cross-source cosine, inactive drift and complete-route gates pass together.
 
+# 2026-07-19 dual-baseline launch
+
+- [x] Implemented and smoke-tested `experimental/register_dfm`; formal 1600-task
+  run is active in tmux `semflow_register_dfm1600`, logging to
+  `logs/graph_flow/register_dfm_1600.log`.
+- [x] Implemented and smoke-tested `experimental/latent_rlfm`; formal 1600-task
+  run is active in tmux `semflow_latent_rlfm1600`, logging to
+  `logs/graph_flow/latent_rlfm_1600.log`.
+- [x] Register-DFM formal data audit: 1463/1600 GT programs compile and all 1463
+  matched the reward cache, providing 3084 retained reward-weighted modes.
+- [x] Latent-RLFM explicitly records GT endpoint supervision versus GT-free
+  inference, solver provenance, the auxiliary source key, and flow-over-uniform
+  population metrics.
+- [ ] Wait for both formal summaries before comparing them to RLFM/reference and
+  deciding whether the simplex or discrete lower transport deserves promotion.
+
 # 2026-07-17 Stage-0 implementation status
 
 - [x] Implement ESS-controlled complete-DAG Gibbs laws, minimum base-ESS
@@ -807,3 +831,21 @@
 - [in_progress] Implement the strict frozen-reference covariance reaction using
   the existing 38/100 support-bearing task pool; do not wait for a 70% reference
   coverage gate and do not restore full-head route-teacher adaptation.
+- 2026-07-19 distributional geometry core: added a y-blind coherent-DAG RFF kernel-mean encoder, an unbiased leave-one-out score Jacobian in Fisher sphere coordinates, reachable semantic projection, minimum-Fisher horizontal lift, vertical projection, and commutation loss. Exact tiny-graph finite-difference and packed-variable tests pass (8/8).
+- Added an explicit offline semantic endpoint-law contract. Solver samples cannot silently stand in for the reference law: the implementation requires importance probabilities or an explicit solver-augmented empirical base and reports ESS/provenance. Focused endpoint-law tests pass (3/3).
+- Recorded the corrected semantic-image theory and matched continuous/discrete transport contract in `docs/SEMANTIC_IMAGE_FLOW_TRANSPORT_CONTRACT.md`. The RKHS is now treated as ambient; local chart/reachable projection and CTMC generator pushforward are explicit.
+- Added an isolated hard-DAG Discrete Flow Matching backend under `graph_flow/experimental/discrete_flow`. It reuses the canonical `GraphSpec`, implements posterior CE, Eq.24 CTMC probability velocity, safe tau-leaping and semantic generator action. Its focused exact continuity/path tests pass (14/14); the continuous semantic-image geometry/law/chart tests pass (15/15).
+- Simplified the paper-facing theory to `docs/SEMANTIC_IMAGE_FLOW_THEORY.md`; the public mainline now exposes only distributional semantics, semantic FM, endpoint law, Fisher realization and reference training. Removed the retired free-basis/PSD/route-reaction pipeline, its trainer/config/tests and 48 superseded result directories after writing a manifest/history summary. Protected baselines and the live Stage-0 run remain intact.
+- Ran reachability diagnostics. Online independent MC was rejected despite high apparent reachability because lift cosine was 0.043. Fixed proposal banks and truncated rank improved cross-bank lift cosine to 0.481 but did not pass the stability gate, especially at low time. Continuous full training remains blocked.
+- Completed the discrete backend with a shared GraphVelocity task/graph trunk, complete-DAG posterior denoiser, GT-family train-only endpoint law, no-GT test rollout, checkpoint/result writer and CLI/config. End-to-end smoke ran successfully (valid rate 1.0 at three training steps); a 32/8 mechanism gate is running in tmux `semflow_dfm_gate32x8` after filtering tasks without compilable endpoint families.
+- 2026-07-19 audited the live formal/reference processes and current semantic-image wiring. Reference epoch 9/20 is running normally; DFM 32/8 completed at 12.5% best-of-8 success. Identified that continuous semantic FM is not yet connected to the public trainer/rollout and that the current Euclidean semantic loss still needs quotient-metric weighting for exact equivalence to Fisher-space horizontal FM.
+- A first CPU native-5 semantic-geometry probe over 8 tasks/8 sources returned no captured output after completion (likely too broad for the inline runner). It is not treated as evidence; the next attempt is reduced to 4 tasks/4 sources with explicit progress/error output rather than repeating the same workload.
+- Completed reduced native-5 probe and refreshed the fixed-bank small-graph reachability diagnostic. Upper reward-tilt covariance is stable, while horizontal lift stability is low at early time and improves to about 0.66 mean cross-bank cosine at late time. Native reference endpoints are only weakly task-separated and low-quality on the sampled held-out tasks, so no formal semantic-flow run should launch yet.
+- First semantic-flow profile failed once because the retained `GraphCandidate` schema has no `variable_dependent` field. Replaced the stale assumption with an explicit variable-occurrence check on the decoded expression before rerunning; no algorithm change was needed.
+- 2026-07-19 began replacing the formal continuous semantic mainline.  Added a new plan phase that retires sampled-intermediate execution and the single-target chord trainer, specifies endpoint-anchored denoising semantics, an all-expression reward-temperature law, exact finite coupling, and a no-network cooling gate before amortization.  The live 1600-task Stage-0 reference process remains untouched and healthy.
+- Implemented `FunctionalSemanticAnchor`, the y-blind variable-shape `DenoisedSemanticMap`, its state Jacobian, clean-endpoint Fisher-corruption trainer/evaluator, exact empirical temperature weights, maximal-diagonal coupling, and a direct semantic-cooling Fisher-lift gate.  Removed the obsolete single-target `semantic_training.py` entry and replaced public CLI stages with `semantic_map` and `semantic_cooling`.  Focused regression passes 44 tests in 95.57 s; an 8-task/2-epoch CPU mechanism smoke is running.
+- Centering the fixed functional anchors exposed the first smoke as a mean-feature false positive: on 6-train/2-unseen tasks the real centered explained fraction is 0.02 and semantic-distance correlation 0.28.  The public gate now uses centered explained fraction, metric preservation, clean/mid corruption accuracy and equivalent-family spread; cooling refuses a failed map checkpoint.  Focused regression is 53/53.  First attempt to launch the 32-task background gate was rejected by the command guard because it included `rm -f`; no process or file was changed, and the relaunch uses a fresh append-only log.
+- Launched `semflow_semantic_map_gate32` on CPU (30 compilable tasks, 12 epochs) while Stage-0 reference continues.  A separate anchor-only audit confirms the supervision itself is well posed: effective rank 8.75, exact equivalent-family invariance, and strong cross-task separation.  Epoch 1 of the learned map is still below the centered mean baseline, so the run remains a representation gate rather than a promoted model.
+- Unified the lower-transport comparison with the new upper law: the discrete backend now converts the same maximal-diagonal adjacent-temperature coupling into an exact CTMC generator satisfying `p Q = (p_next-p)/h`, and its generator semantic pushforward matches the finite semantic-law derivative.  The continuous branch differs only in Fisher realization.  Combined semantic/discrete tests pass 26/26.
+- The first 32-task map run was stopped after four epochs because a structural audit showed the variable encoder discarded raw input mean/scale, although the corpus spans means from -0.89 to 0.84.  Added raw mean and log-scale to each X-variable token.  A second run was stopped after one epoch because it still mixed highly ambiguous low-t corruption before identifying the clean semantic chart.  Implemented the theoretically required one-loss curriculum (clean/mild alignment first, full posterior denoising second) and relaunched `endpoint_semantic_posterior_gate32_aligned`; no reference process was touched.
+- At the user's request, stopped `semflow_semantic_map_gate32` before further local adjustment.  The independent long-running Stage-0 reference remains active.  Current review conclusion: the clean endpoint anchor law is well posed, but the learned posterior map is calibrated only under a synthetic endpoint-corruption joint law and has no guarantee on free-reference rollout states; using its Jacobian there risks repeating the same off-bridge covariate shift in semantic coordinates.  The direct cooling stage was correctly blocked and has not been run.

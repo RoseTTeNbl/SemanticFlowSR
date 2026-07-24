@@ -1,0 +1,82 @@
+{"task": "symbolicgpt_subset/test/task_000008", "reference_best": -0.0008544921875, "latent_best": -0.03307604789733887, "adapted_best": 0.014030516147613525, "support_best": 0.9837079048156738, "gp": null}
+{
+  "status": "complete",
+  "algorithm": "latent_pushforward_e2e_gate",
+  "task_count": 1,
+  "reference": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.0008544921875,
+    "median_r2_mean": -0.039785146713256836,
+    "mean_r2": -0.09203001856803894,
+    "valid_rate": 1.0,
+    "constant_rate": 0.0
+  },
+  "latent": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.03307604789733887,
+    "median_r2_mean": -0.16941499710083008,
+    "mean_r2": -0.13185817003250122,
+    "valid_rate": 1.0,
+    "constant_rate": 0.0
+  },
+  "adapted": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": 0.014030516147613525,
+    "median_r2_mean": -1.0,
+    "mean_r2": -0.5185777395963669,
+    "valid_rate": 0.5,
+    "constant_rate": 0.5
+  },
+  "controlled": {
+    "task_count": 0,
+    "route_mass_before": 0.0,
+    "route_mass_after": 0.0,
+    "complete_hit_before": 0.0,
+    "complete_hit_after": 0.0,
+    "flow_task_success_rate": 0.0
+  },
+  "gp_assisted": {
+    "task_count": 0,
+    "gp_only_task_success_rate": 0.0,
+    "flow_only_task_success_rate": 0.0,
+    "flow_only_population_success": 0.0,
+    "route_mass_before": 0.0,
+    "route_mass_after": 0.0
+  },
+  "gtfree_support_task_rate": 1.0,
+  "seconds": 104.98144548945129,
+  "gt_inference": false,
+  "rlfm_adapted": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.02358555793762207,
+    "median_r2_mean": -0.2915598154067993,
+    "mean_r2": -0.38196268677711487,
+    "valid_rate": 0.75
+  },
+  "tilt_matching_adapted": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.02358555793762207,
+    "median_r2_mean": -0.2915598154067993,
+    "mean_r2": -0.38196268677711487,
+    "valid_rate": 0.75
+  },
+  "stochastic_base": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.02358555793762207,
+    "median_r2_mean": -0.2915598154067993,
+    "mean_r2": -0.38196268677711487,
+    "valid_rate": 0.75
+  }
+}

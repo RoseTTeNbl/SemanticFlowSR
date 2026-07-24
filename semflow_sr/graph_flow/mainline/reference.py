@@ -24,10 +24,12 @@ from ..model import GraphTaskContext, GraphVelocity, GraphVelocityConfig
 from ..spec import GraphBatch, build_graph_spec, pack_graphs, segment_sum
 from ..data import endpoint_for_candidate, sample_sources
 from .endpoint_population import (
+    compile_endpoint_family,
     ess_controlled_gibbs_law,
     inverse_cdf_source_targets,
+    load_endpoint_cache,
 )
-from .preconditioned_tilt import complete_bridge_residual_loss
+from .losses import complete_bridge_residual_loss
 
 
 REFERENCE_ALGORITHM = "conditional_rlfm_reference"
@@ -288,14 +290,397 @@ def train_gt_reference(cfg: dict, *, profile_only: bool = False) -> dict:
     if result.get("status") == "complete":
         checkpoint = Path(result["out"]) / "reference_flow.pt"
         payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+        endpoint_law = str(
+            local.get("reference", {}).get(
+                "training_endpoint_law", "family_marginal",
+            )
+        )
+        training_bridge = str(
+            local.get("reference", {}).get(
+                "training_bridge", "simultaneous",
+            )
+        )
         payload.update({
-            "reference_role": "gt_complete_family_conditional_reference",
+            "reference_role": "gt_conditional_reference",
             "reward_refinement": False,
             "gt_inference": False,
-            "family_assignment": "source_fingerprint_deterministic",
+            "family_assignment": endpoint_law,
+            "endpoint_law": endpoint_law,
+            "training_bridge": training_bridge,
         })
         torch.save(payload, checkpoint)
     return result
+
+
+def _solver_reference_records(caches, solver_cache, graph, stage_cfg):
+    """Compile task-aligned solver endpoint families once before training."""
+    records = []
+    rejected_role = 0
+    missing = 0
+    minimum_r2 = float(stage_cfg.get("minimum_r2", 0.80))
+    allow_evaluation_cache = bool(stage_cfg.get("allow_evaluation_cache", False))
+    for cache in caches:
+        payload = solver_cache.get(str(cache.task_id))
+        if payload is None:
+            missing += 1
+            continue
+        role = str(payload.get("solver_role", ""))
+        if role != "reaction_train" and not allow_evaluation_cache:
+            rejected_role += 1
+            continue
+        spec = build_graph_spec(int(cache.num_vars), **graph)
+        family = compile_endpoint_family(
+            spec, payload, cache.x, cache.y,
+            minimum_r2=minimum_r2,
+            max_modes=int(stage_cfg.get("max_modes", 8)),
+        )
+        if family:
+            records.append({
+                "cache": cache,
+                "spec": spec,
+                "family": family,
+                "solver_role": role,
+            })
+    return records, {
+        "cache_task_count": len(solver_cache),
+        "compiled_task_count": len(records),
+        "missing_task_count": missing,
+        "rejected_role_count": rejected_role,
+    }
+
+
+def _solver_reference_pairs(records, stage_cfg, *, seed: int):
+    """Build deterministic source-preserving complete-DAG bridge pairs."""
+    epsilon = float(stage_cfg.get("endpoint_epsilon", 0.10))
+    sources_per_task = int(stage_cfg.get("sources_per_task", 16))
+    pairs_by_task = {}
+    for record in records:
+        spec = record["spec"]
+        sources = sample_sources(
+            spec,
+            sources_per_task,
+            torch.Generator().manual_seed(
+                int(seed) + int(record["cache"].num_vars) * 1009,
+            ),
+        )
+        probability = torch.ones(len(record["family"]), dtype=torch.float32)
+        assignment = inverse_cdf_source_targets(probability, sources, spec)
+        task_pairs = []
+        for source_index, family_index in enumerate(assignment.tolist()):
+            candidate = record["family"][int(family_index)]
+            endpoint, active = endpoint_for_candidate(
+                spec, sources[source_index], candidate, epsilon=epsilon,
+            )
+            task_pairs.append({
+                "cache": record["cache"],
+                "spec": spec,
+                "source": sources[source_index].cpu(),
+                "target": endpoint.cpu(),
+                "active": active.cpu(),
+                "candidate": candidate,
+            })
+        pairs_by_task[str(record["cache"].task_id)] = task_pairs
+    return pairs_by_task
+
+
+def _sample_solver_pair_batch(
+    pairs_by_task,
+    *,
+    minimum_r2: float,
+    task_batch_size: int,
+    pairs_per_task: int,
+    seed: int,
+):
+    rng = random.Random(int(seed))
+    eligible = {
+        task_id: [
+            pair for pair in pairs
+            if float(pair["candidate"].fitted_r2) >= float(minimum_r2)
+        ]
+        for task_id, pairs in pairs_by_task.items()
+    }
+    eligible = {key: value for key, value in eligible.items() if value}
+    if not eligible:
+        return []
+    task_ids = sorted(eligible)
+    chosen_tasks = (
+        rng.sample(task_ids, min(int(task_batch_size), len(task_ids)))
+        if len(task_ids) > int(task_batch_size)
+        else task_ids
+    )
+    batch = []
+    for task_id in chosen_tasks:
+        local = eligible[task_id]
+        if len(local) >= int(pairs_per_task):
+            batch.extend(rng.sample(local, int(pairs_per_task)))
+        else:
+            batch.extend(local[index % len(local)] for index in range(int(pairs_per_task)))
+    rng.shuffle(batch)
+    return batch
+
+
+def train_solver_anchored_reference(cfg: dict, *, profile_only: bool = False) -> dict:
+    """Train a solver-anchored conditional Fisher bridge reference (SACB)."""
+    from ..runner import _ensure_dataset, _load_or_build_caches, _resolve_device
+    from ...data.symbolicgpt_subset import load_symbolicgpt_subset_tasks
+
+    local = copy.deepcopy(cfg)
+    stage_cfg = local.setdefault("solver_reference_stage", {})
+    initial_path = Path(str(stage_cfg.get("initial_checkpoint", "")).strip())
+    if not initial_path.exists():
+        raise FileNotFoundError(f"SACB initial checkpoint not found: {initial_path}")
+    solver_values = stage_cfg.get("solver_caches")
+    if solver_values is None:
+        solver_values = [stage_cfg.get("solver_cache", "")]
+    solver_paths = [Path(str(value).strip()) for value in solver_values if str(value).strip()]
+    missing_solver_paths = [path for path in solver_paths if not path.exists()]
+    if not solver_paths or missing_solver_paths:
+        raise FileNotFoundError(
+            f"SACB solver cache paths missing: {missing_solver_paths or solver_paths}"
+        )
+    seed = int(local.get("seed", 20260719))
+    device = _resolve_device(local.get("runtime", {}).get("device", "auto"))
+    payload = torch.load(initial_path, map_location="cpu", weights_only=False)
+    graph = copy.deepcopy(stage_cfg.get(
+        "graph_override", payload.get("graph", local.get("graph", {})),
+    ))
+    local["graph"] = graph
+    data_root = _ensure_dataset(local.get("data", {}))
+    split = str(stage_cfg.get("data_split", "train"))
+    tasks = load_symbolicgpt_subset_tasks(
+        data_root, splits=(split,), rng=random.Random(seed),
+    )
+    cache_root = Path(local.get("cache_root", "data/cache/graph_flow")) / str(
+        stage_cfg.get("cache_tag", "solver_anchored_reference")
+    )
+    caches = _load_or_build_caches(
+        tasks, split, cache_root, local.get("reference", {}), graph, seed,
+        limit=stage_cfg.get("task_limit", local.get("data", {}).get("train_limit")),
+        allow_gt_bootstrap=False,
+    )
+    solver_cache = {}
+    for solver_path in solver_paths:
+        for task_id, incoming in load_endpoint_cache(solver_path).items():
+            if task_id not in solver_cache:
+                solver_cache[task_id] = copy.deepcopy(incoming)
+                continue
+            current = solver_cache[task_id]
+            seen = {
+                str(solution.get("expression", ""))
+                for solution in current.get("top_solutions", ())
+            }
+            for solution in incoming.get("top_solutions", ()):
+                expression = str(solution.get("expression", ""))
+                if expression and expression not in seen:
+                    current.setdefault("top_solutions", []).append(solution)
+                    seen.add(expression)
+            current["best_r2"] = max(
+                float(current.get("best_r2", -1.0)),
+                float(incoming.get("best_r2", -1.0)),
+            )
+    records, cache_metrics = _solver_reference_records(
+        caches, solver_cache, graph, stage_cfg,
+    )
+    holdout_count = int(stage_cfg.get("holdout_tasks", 8))
+    holdout_split = str(stage_cfg.get("holdout_split", "")).strip()
+    if holdout_split:
+        holdout_tasks = load_symbolicgpt_subset_tasks(
+            data_root, splits=(holdout_split,), rng=random.Random(seed + 71),
+        )
+        holdout_caches_all = _load_or_build_caches(
+            holdout_tasks, holdout_split, cache_root,
+            local.get("reference", {}), graph, seed + 71,
+            limit=stage_cfg.get("holdout_task_limit", holdout_count),
+            allow_gt_bootstrap=False,
+        )
+        holdout_records, holdout_cache_metrics = _solver_reference_records(
+            holdout_caches_all, solver_cache, graph,
+            {**stage_cfg, "allow_evaluation_cache": bool(
+                stage_cfg.get("allow_holdout_evaluation_cache", False)
+            )},
+        )
+        holdout_records = holdout_records[:holdout_count]
+        train_records = records
+    else:
+        holdout_count = min(holdout_count, max(len(records) - 1, 0))
+        order = list(range(len(records)))
+        random.Random(seed + 71).shuffle(order)
+        holdout_index = set(order[-holdout_count:]) if holdout_count else set()
+        train_records = [record for index, record in enumerate(records) if index not in holdout_index]
+        holdout_records = [record for index, record in enumerate(records) if index in holdout_index]
+        holdout_cache_metrics = {}
+    if not train_records:
+        raise RuntimeError("SACB has no task-aligned solver endpoint families")
+
+    diagnostic_only = bool(
+        split == "test"
+        or any(record["solver_role"] != "reaction_train" for record in records)
+    )
+    out = Path(stage_cfg.get("results_root", "results/graph_flow/reference")) / str(
+        stage_cfg.get("run_tag", "solver_anchored_reference")
+    )
+    diagnostics = out / "diagnostics"
+    diagnostics.mkdir(parents=True, exist_ok=True)
+    (out / "resolved_config.json").write_text(json.dumps(local, indent=2))
+    support = {
+        **cache_metrics,
+        "train_task_count": len(train_records),
+        "holdout_task_count": len(holdout_records),
+        "holdout_split": holdout_split or split,
+        "holdout_cache_metrics": holdout_cache_metrics,
+        "diagnostic_only": diagnostic_only,
+        "train_min_best_r2": min(
+            max(float(item.fitted_r2) for item in record["family"])
+            for record in train_records
+        ),
+    }
+    (diagnostics / "solver_support.json").write_text(json.dumps(support, indent=2))
+    if profile_only:
+        return {"status": "profile_only", "support": support, "out": str(out)}
+
+    field = load_reference_checkpoint(initial_path, device)
+    field.use_reachability_gate = bool(stage_cfg.get("reachability_gate", False))
+    holdout_caches = [record["cache"] for record in holdout_records]
+    baseline_holdout = (
+        audit_reference_coverage(
+            field, holdout_caches, graph, device,
+            seed=seed + 700_000,
+            particles=int(stage_cfg.get("holdout_particles", 16)),
+            ode_steps=int(stage_cfg.get("holdout_ode_steps", 8)),
+            minimum_r2=float(stage_cfg.get("acceptance_r2", 0.80)),
+            deep_active_rows=int(stage_cfg.get("deep_active_rows", 8)),
+            progress_path=diagnostics / "baseline_holdout_progress.json",
+        ) if holdout_caches else {}
+    )
+    head = field.add_correction(
+        kind="graph_message",
+        message_layers=int(stage_cfg.get("correction_message_layers", 2)),
+    ).to(device)
+    for parameter in field.parameters():
+        parameter.requires_grad_(False)
+    for parameter in head.parameters():
+        parameter.requires_grad_(True)
+    optimizer = torch.optim.AdamW(
+        head.parameters(), lr=float(stage_cfg.get("lr", 1.0e-4)),
+    )
+    pairs_by_task = _solver_reference_pairs(train_records, stage_cfg, seed=seed + 1000)
+    total_steps = int(stage_cfg.get("steps", 1000))
+    first_stage_steps = max(1, int(round(
+        float(stage_cfg.get("high_quality_fraction", 0.40)) * total_steps
+    )))
+    curve = []
+    started = time.perf_counter()
+    for step in range(total_steps):
+        first_stage = step < first_stage_steps
+        minimum_r2 = float(
+            stage_cfg.get("stage1_minimum_r2", 0.95)
+            if first_stage else stage_cfg.get("stage2_minimum_r2", 0.80)
+        )
+        t_low, t_high = (
+            (float(stage_cfg.get("stage1_time_min", 0.30)), 1.0)
+            if first_stage else (0.0, 1.0)
+        )
+        pairs = _sample_solver_pair_batch(
+            pairs_by_task,
+            minimum_r2=minimum_r2,
+            task_batch_size=int(stage_cfg.get("task_batch_size", 8)),
+            pairs_per_task=int(stage_cfg.get("pairs_per_task", 2)),
+            seed=seed + 10_000 + step,
+        )
+        if not pairs:
+            raise RuntimeError(f"SACB curriculum has no endpoints at R2>={minimum_r2}")
+        optimizer.zero_grad(set_to_none=True)
+        loss, metrics = _correction_loss(
+            field, pairs, local, device,
+            seed=seed + 100_000 + step,
+            time_range=(t_low, t_high),
+        )
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(
+            head.parameters(), float(stage_cfg.get("grad_clip", 1.0)),
+        )
+        optimizer.step()
+        row = {
+            "step": step + 1,
+            "curriculum_stage": 1 if first_stage else 2,
+            "minimum_r2": minimum_r2,
+            "time_min": t_low,
+            **metrics,
+        }
+        curve.append(row)
+        if (step + 1) % int(stage_cfg.get("log_every", 20)) == 0:
+            (diagnostics / "train_curve.json").write_text(json.dumps(curve, indent=2))
+    (diagnostics / "train_curve.json").write_text(json.dumps(curve, indent=2))
+
+    holdout_audit = (
+        audit_reference_coverage(
+            field, holdout_caches, graph, device,
+            seed=seed + 700_000,
+            particles=int(stage_cfg.get("holdout_particles", 16)),
+            ode_steps=int(stage_cfg.get("holdout_ode_steps", 8)),
+            minimum_r2=float(stage_cfg.get("acceptance_r2", 0.80)),
+            deep_active_rows=int(stage_cfg.get("deep_active_rows", 8)),
+            progress_path=diagnostics / "holdout_progress.json",
+        ) if holdout_caches else {}
+    )
+    holdout_min_best = min(
+        (float(row["best_r2"]) for row in holdout_audit.get("tasks", ())),
+        default=-1.0,
+    )
+    accepted = bool(
+        holdout_audit
+        and holdout_min_best >= float(stage_cfg.get("acceptance_r2", 0.80))
+        and float(holdout_audit.get("mean_best_r2", -1.0))
+        >= float(baseline_holdout.get("mean_best_r2", -1.0))
+    )
+    checkpoint = (
+        out / "reference_flow.pt"
+        if accepted and not diagnostic_only
+        else diagnostics / "rejected_candidate.pt"
+    )
+    checkpoint_payload = _write_reference_checkpoint(
+        field, checkpoint, graph=graph, reference_path=initial_path,
+        cfg=local, stage_index=len(field.corrections),
+        algorithm="solver_anchored_conditional_bridge",
+    )
+    checkpoint_payload.update({
+        "solver_caches": [str(path) for path in solver_paths],
+        "solver_cache_role": "diagnostic_only" if diagnostic_only else "train_only",
+        "diagnostic_only": diagnostic_only,
+        "curriculum": "high_quality_mid_time_then_full_time",
+        "accepted": accepted and not diagnostic_only,
+    })
+    torch.save(checkpoint_payload, checkpoint)
+    summary = {
+        "status": "complete",
+        "algorithm": "solver_anchored_conditional_bridge",
+        "checkpoint": str(checkpoint),
+        "diagnostic_only": diagnostic_only,
+        "accepted": accepted and not diagnostic_only,
+        "support": support,
+        "baseline_holdout": baseline_holdout,
+        "holdout_min_best_r2": holdout_min_best,
+        "holdout": holdout_audit,
+        "training_seconds": time.perf_counter() - started,
+    }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    return summary
+
+
+def train_reference(cfg: dict, *, profile_only: bool = False) -> dict:
+    """Train one of the two promoted reference methods."""
+    algorithm = str(
+        cfg.get("reference_stage", {}).get("algorithm", "gt_bridge")
+    )
+    if algorithm == "gt_bridge":
+        return train_gt_reference(cfg, profile_only=profile_only)
+    if algorithm == "latent_pushforward":
+        from .latent_reference import train_latent_pushforward_reference
+        return train_latent_pushforward_reference(cfg, profile_only=profile_only)
+    if algorithm == "route_mixture_semantic_gate":
+        from .route_mixture import train_route_mixture_semantic_gate
+        return train_route_mixture_semantic_gate(cfg, profile_only=profile_only)
+    raise ValueError(f"unknown reference algorithm: {algorithm!r}")
 
 
 def _stage_pairs(
@@ -478,7 +863,10 @@ def complete_reference_bridge_loss(
     }
 
 
-def _correction_loss(field, pairs, cfg, device, *, seed: int):
+def _correction_loss(
+    field, pairs, cfg, device, *, seed: int,
+    time_range: tuple[float, float] | None = None,
+):
     if not pairs:
         return None, {"pair_count": 0}
     rng = random.Random(int(seed))
@@ -495,7 +883,10 @@ def _correction_loss(field, pairs, cfg, device, *, seed: int):
         [item["cache"].y for item in chosen],
         probe_count=field.cfg.probe_count,
     ).to(device)
-    t = rng.random()
+    t = (
+        rng.uniform(float(time_range[0]), float(time_range[1]))
+        if time_range is not None else rng.random()
+    )
     sphere, bridge_velocity = sphere_bridge(batch, p0, p1, t)
     with torch.no_grad():
         reference_velocity = field.forward_sphere_prefix(
@@ -559,10 +950,13 @@ def _absolute_reference_loss(field, pairs, cfg, device, *, seed: int):
     return loss, metrics
 
 
-def _write_reference_checkpoint(field, path: Path, *, graph, reference_path: Path, cfg, stage_index: int):
+def _write_reference_checkpoint(
+    field, path: Path, *, graph, reference_path: Path, cfg, stage_index: int,
+    algorithm: str = "middle_temperature_multibasin_reference",
+):
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "algorithm": "middle_temperature_multibasin_reference",
+        "algorithm": str(algorithm),
         "reference": field.reference.state_dict(),
         "corrections": [head.state_dict() for head in field.corrections],
         "correction_types": [

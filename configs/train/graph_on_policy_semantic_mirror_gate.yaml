@@ -1,0 +1,72 @@
+seed: 20260721
+cache_tag: gt_depthbalanced_conditional_native5_v1
+cache_root: data/cache/graph_flow
+
+runtime:
+  device: cuda:0
+  torch_num_threads: 4
+
+data:
+  root: data/generated/symbolicgpt_depthbalanced_2000_200_200
+  train_count: 2000
+  val_count: 200
+  test_count: 200
+  train_limit: 20
+
+graph:
+  num_layers: 5
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+
+reference:
+  candidate_count: 32
+  candidate_sampler: structured
+  gt_family_size: 8
+
+reference_stage:
+  algorithm: latent_pushforward
+
+latent_reference_stage:
+  algorithm: on_policy_semantic_mirror_reference
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt
+  task_encoder_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
+  results_root: results/graph_flow/reference
+  run_tag: on_policy_semantic_mirror_shaped_gate16x4
+  simplex_steps: 200
+  validation_tasks: 4
+  checkpoint_every: 100
+  log_every: 20
+  simplex_lr: 0.0002
+  weight_decay: 0.0001
+  rollout_steps: 8
+  mirror_kappa_start: 1.1
+  mirror_kappa_end: 1.0
+  mirror_gamma: 1.0
+  mirror_ess_floor: 0.02
+  early_score_gain: 0.25
+  lower_layer_gain: 0.50
+  departure_end_time: 0.15
+  departure_entropy_threshold: 0.80
+  departure_minimum_route_weight: 0.01
+  departure_strength: 0.25
+  maximum_logit_step: 0.25
+  minimum_probability: 0.00000001
+  kinetic_weight: 0.0001
+  inactive_weight: 0.05
+  minimum_semantic_speed: 0.01
+  terminal_epsilon: 0.05
+  support_endpoint_epsilon: 0.05
+  support_samples_per_proposal: 8
+  freeze_reference_trunk: true
+  model:
+    latent_dim: 128
+    hidden: 128
+    probe_count: 8
+    message_layers: 4
+    max_layers: 8
+    reachability_feature: true
+    dynamics: replicator
+    consequence_features: true
+    normalize_consequence: true
+    residual_fraction: 1.0
+    residual_score_floor: 0.05
+    residual_scale_cap: 5.0

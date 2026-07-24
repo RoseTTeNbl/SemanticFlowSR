@@ -1,9 +1,0 @@
-{
-  "passed": true,
-  "train_task_count": 13,
-  "validation_task_count": 3,
-  "baseline_validation_explained_fraction": 0.19263403117656708,
-  "final_validation_explained_fraction": 0.35641399025917053,
-  "final_validation_effect_variance": 0.1733454465866089,
-  "final_validation_effect_effective_rank": 2.269075870513916
-}

@@ -1,0 +1,52 @@
+seed: 20260720
+run_tag: causal_prefix_gate32x8
+results_root: results/graph_flow/baselines/register_dfm/diagnostics
+
+runtime:
+  device: cpu
+
+data:
+  root: data/generated/register_dfm_smoke_32_8_8
+  train_limit: 32
+  test_limit: 8
+
+program:
+  blocks: 8
+  operators: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt, tanh]
+
+model:
+  blocks: 8
+  max_vars: 3
+  hidden: 32
+  point_hidden: 32
+  embedding: 16
+  transformer_layers: 1
+  attention_heads: 4
+  dropout: 0.0
+
+dfm:
+  scheduler: cubic
+
+train:
+  steps: 120
+  checkpoint_every: 40
+  task_batch_size: 4
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  log_every: 20
+  gt_anchor_probability: 1.0
+  reward_minimum_fitted_r2: 0.8
+  stratified_time: false
+  time_strata: [0.10, 0.35, 0.60, 0.85]
+  stop_frontier_every: 4
+  stop_frontier_time: 0.90
+
+eval:
+  split: test
+  particles: 8
+  steps: 8
+  temperature: 0.9
+
+adaptation:
+  enabled: false

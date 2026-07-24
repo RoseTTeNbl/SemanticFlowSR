@@ -206,6 +206,47 @@ conditional FM and the annealed weak-Poisson field from `docs/draft`.
   training any new reaction parameters.
 - [pending] Train and evaluate the semantic-preconditioned reaction from that frozen
   field, reporting unsupported tasks separately instead of blocking the stage.
+
+## 2026-07-19 endpoint-anchored semantic posterior mainline
+
+- [in_progress] Retire the formal use of sampled intermediate-DAG execution as the
+  semantic coordinate.  Train a y-blind denoised semantic map
+  `E_omega(Q_t, X, t)` against clean endpoint functional kernel features under a
+  known Fisher corruption process.
+- [in_progress] Add endpoint semantic anchors, equivalence-invariance, held-out
+  corruption reconstruction, latent metric preservation and Jacobian
+  reachability/conditioning gates.  Do not train a semantic velocity before this
+  representation gate passes.
+- [completed] Replace the single-target semantic chord trainer with an exact empirical
+  reward-temperature law over all available expressions and a maximal-diagonal
+  adjacent-temperature coupling.  Every expression/reward must contribute; no
+  ridge direction `a_D`, endpoint matching, or block marginal is permitted.
+- [pending] Validate the no-network semantic cooling teacher first: construct exact
+  endpoint semantic velocities, project them to `Im D E_omega`, lift them through
+  the Fisher minimum-norm right inverse, and require real population R2 gains.
+- [pending] Only after the direct teacher gate passes, amortize the semantic velocity
+  in the learned latent image and deploy
+  `(I-HJ)v_ref + H u_sem`; keep early structure under the frozen reference.
+- [completed] Reclassify the coherent-DAG Monte-Carlo KME encoder and the old
+  single-target semantic chord trainer as diagnostics, remove them from the public
+  training CLI/exports, and preserve the isolated CTMC backend as the matched
+  lower-transport comparison.
+
+## 2026-07-19 dual strong-baseline implementation
+
+- [in_progress] Implement an isolated register/operator Discrete Flow Matching
+  branch.  Each block is one coherent operator-plus-input-register token with
+  STOP-aware corruption; the denoiser sees task data and deterministic current
+  register semantics, and sampling uses legal CTMC/tau-leaping transitions.
+- [in_progress] Implement an isolated latent RLFM branch over clean endpoint
+  functional coordinates `zeta_X(C)`: task-conditioned Euclidean CFM from a
+  task-independent source law to a Gibbs endpoint law, nearest-bank expression
+  decoding, and bounded reward-driven task adaptation.
+- [pending] Audit both branches for GT-free evaluation, endpoint reward correctness,
+  deterministic decoding, checkpoint/result isolation and comparable metrics.
+- [pending] Run focused tests and small smoke/gate experiments for both branches;
+  only after finite losses and real decoded-R2 movement, launch the requested two
+  background training jobs and record their process/log/result locations.
 - [completed] Restore correction-head training with zero initialization, fixed
   complete-DAG pairs, microbatch updates, and validity/condition-gap promotion
   guards; preserve rejected 32/8 outputs as diagnostics only.
@@ -236,6 +277,47 @@ conditional FM and the annealed weak-Poisson field from `docs/draft`.
   Fisher-orthonormal tangent frames and bounded endpoint coefficient fitting.
 - [in_progress] Diagnose source-basin transfer; population success remains below
   the required gate, so do not scale to medium yet.
+
+## 2026-07-19 distributional semantic quotient flow
+
+- [completed] Replace mean-field soft execution as the semantic state with a
+  coherent complete-DAG Monte-Carlo kernel-mean embedding.
+- [completed] Add a local semantic-image chart/tangent projector on top of the
+  ambient KME; do not treat the whole RKHS as reachable.
+- [completed] Implement score-function Jacobian products, minimum-Fisher horizontal
+  lift, vertical reference projection and commutation diagnostics on packed graphs.
+- [completed] Add an offline endpoint-law provider with solver provenance,
+  proposal weights and ESS; online rollout samples remain diagnostics/adaptation.
+- [completed] Add an isolated hard-DAG CTMC/discrete-FM lower-transport comparison
+  sharing the same graph, endpoint law, task encoder and evaluator.
+- [pending] Add semantic-space CFM primitives and connect the new geometry to one
+  isolated Stage-1 training entry without changing the running Stage-0 reference.
+- [completed] Pass small exact/enumerated tests: embedding convergence, dead-route
+  sensitivity, row mass, right-inverse residual and vertical projection residual.
+- [completed] Generate keep/delete manifests for mainline/reference results, preserve
+  baselines and canonical checkpoints, summarize useful rejected findings in docs,
+  then delete redundant smoke/gate artifacts and retired code interfaces.
+- [in_progress] Run a low-cost Stage-1 mechanism gate only after the geometry tests pass;
+  do not infer success from latent loss without free-rollout expression metrics.
+
+## 2026-07-19 matched strong baselines: register DFM and latent RLFM
+
+- [completed] Add an isolated register-program DFM with coherent
+  `(operator,arg0,arg1)` blocks, STOP/MASK, deterministic intermediate-register
+  semantics, typed constants, task conditioning, CTMC/tau-leap rollout and
+  reward-only task-local adaptation.
+- [completed] Combine train-only GT anchors with fitted-R2-weighted compilable
+  cache programs; keep evaluation free of GT/cache targets.
+- [completed] Add an isolated latent RLFM over audited clean semantic anchors,
+  with uniform empirical source endpoints, Gibbs target endpoints, Euclidean CFM,
+  task-local nearest-bank decoding and bounded reward adaptation.
+- [completed] Correct the finite-atom transport: retain an independent uniform
+  source key so a deterministic latent ODE can realize non-uniform Gibbs mass
+  instead of collapsing conflicting targets to a conditional mean.
+- [completed] Pass focused validation: 14 register-DFM tests, 9 latent-RLFM tests,
+  plus 21 existing discrete/endpoint-law regressions.
+- [in_progress] Run both formal 1600-task baselines in isolated tmux sessions and
+  monitor population R2, task success, validity, diversity and runtime.
 
 ## 2026-07-17 reaction information and transfer gate
 

@@ -2,12 +2,81 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import math
+from pathlib import Path
 from typing import Sequence
 
 import torch
 
 from ..data import GraphCandidate
+
+
+def load_endpoint_cache(cache_dir: str | Path) -> dict[str, dict]:
+    """Load the graph-independent solver endpoint schema by exact task ID."""
+    records = {}
+    for path in sorted(Path(cache_dir).glob("*.json")):
+        if path.name.startswith("index"):
+            continue
+        try:
+            payload = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if "task_id" not in payload or "top_solutions" not in payload:
+            continue
+        records[str(payload["task_id"])] = payload
+    return records
+
+
+def compile_endpoint_family(
+    spec,
+    payload: dict,
+    x: torch.Tensor,
+    y: torch.Tensor,
+    *,
+    minimum_r2: float = 0.80,
+    max_modes: int = 8,
+) -> tuple[GraphCandidate, ...]:
+    """Compile and re-score solver expressions in the active graph grammar."""
+    from ..compiler import compile_expression_family
+    from ..data import evaluate_candidate
+    from ..executor import decode_choices
+    from ...sr.parser import parse_formula
+
+    variables = [f"x{index}" for index in range(int(x.shape[1]))]
+    candidates = []
+    seen = set()
+    solutions = list(payload.get("top_solutions", ()))
+    seen_expressions = set()
+    for solution in solutions:
+        if float(solution.get("r2", -1.0)) < float(minimum_r2):
+            continue
+        expression = str(solution.get("expression", "")).strip()
+        if not expression or expression in seen_expressions:
+            continue
+        seen_expressions.add(expression)
+        try:
+            parsed = parse_formula(expression, variables)
+            family = compile_expression_family(
+                spec, parsed, max_variants=max(int(max_modes) - len(candidates), 1),
+            )
+        except Exception:
+            continue
+        for compiled in family:
+            if compiled.choices in seen:
+                continue
+            candidate = evaluate_candidate(
+                decode_choices(spec, compiled.choices), spec, x, y,
+                coefficient_steps=48,
+                coefficient_initializers=compiled.coefficient_initializers,
+            )
+            if candidate.valid and float(candidate.fitted_r2) >= float(minimum_r2):
+                seen.add(candidate.choices)
+                candidates.append(candidate)
+            if len(candidates) >= int(max_modes):
+                break
+    candidates.sort(key=lambda item: float(item.fitted_r2), reverse=True)
+    return tuple(candidates[: max(int(max_modes), 1)])
 
 
 @dataclass(frozen=True)

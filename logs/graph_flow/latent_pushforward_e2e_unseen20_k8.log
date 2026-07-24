@@ -1,0 +1,74 @@
+{"task": "symbolicgpt_subset/test/task_000000", "reference_best": 0.02316039800643921, "latent_best": 0.081806480884552, "adapted_best": 0.081806480884552, "support_best": 0.33833903074264526, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000001", "reference_best": -0.0028301477432250977, "latent_best": 0.15319854021072388, "adapted_best": 0.15319854021072388, "support_best": 0.35077357292175293, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000002", "reference_best": 0.17762863636016846, "latent_best": 0.3419199585914612, "adapted_best": 0.3419199585914612, "support_best": 0.4345114231109619, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000003", "reference_best": 0.3763061761856079, "latent_best": 0.7940189242362976, "adapted_best": 0.7940189242362976, "support_best": 0.9459750056266785, "gp": 0.469122052192688}
+{"task": "symbolicgpt_subset/test/task_000004", "reference_best": 0.12422293424606323, "latent_best": 0.35988670587539673, "adapted_best": 0.7382479906082153, "support_best": 0.9810383319854736, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000005", "reference_best": 0.08470088243484497, "latent_best": 0.3293096423149109, "adapted_best": 0.3293096423149109, "support_best": 0.9954174757003784, "gp": 0.26583391427993774}
+{"task": "symbolicgpt_subset/test/task_000006", "reference_best": 0.4749383330345154, "latent_best": 0.15890908241271973, "adapted_best": 0.2119641900062561, "support_best": 0.8959461450576782, "gp": 0.12167567014694214}
+{"task": "symbolicgpt_subset/test/task_000007", "reference_best": -0.21261882781982422, "latent_best": -0.2646862268447876, "adapted_best": -0.11747252941131592, "support_best": 0.5398473739624023, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000008", "reference_best": 0.20425695180892944, "latent_best": 0.9780289530754089, "adapted_best": 0.9780289530754089, "support_best": 1.0, "gp": -0.011727690696716309}
+{"task": "symbolicgpt_subset/test/task_000009", "reference_best": 0.40729933977127075, "latent_best": 0.5225147008895874, "adapted_best": 0.6566987633705139, "support_best": 0.9923517107963562, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000010", "reference_best": 0.25557613372802734, "latent_best": 0.24995863437652588, "adapted_best": 0.24995863437652588, "support_best": 0.9866885542869568, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000011", "reference_best": -0.7979543209075928, "latent_best": -0.9104875326156616, "adapted_best": 0.6114718317985535, "support_best": 0.8841142654418945, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000012", "reference_best": 0.13584095239639282, "latent_best": 0.6228417158126831, "adapted_best": 0.9741041660308838, "support_best": 0.9989226460456848, "gp": 0.25072407722473145}
+{"task": "symbolicgpt_subset/test/task_000013", "reference_best": 0.5677161812782288, "latent_best": 0.6579194068908691, "adapted_best": 0.6579194068908691, "support_best": 0.9032546281814575, "gp": 0.13756173849105835}
+{"task": "symbolicgpt_subset/test/task_000014", "reference_best": -0.017323970794677734, "latent_best": -0.025543212890625, "adapted_best": 0.23628616333007812, "support_best": 0.8535983562469482, "gp": 0.004478812217712402}
+{"task": "symbolicgpt_subset/test/task_000015", "reference_best": 0.00164794921875, "latent_best": 0.0018447041511535645, "adapted_best": 0.0018447041511535645, "support_best": 0.2916209101676941, "gp": null}
+{"task": "symbolicgpt_subset/test/task_000016", "reference_best": 0.3985220193862915, "latent_best": 0.16128075122833252, "adapted_best": 0.3667929172515869, "support_best": 0.9178953170776367, "gp": 0.07165980339050293}
+{"task": "symbolicgpt_subset/test/task_000017", "reference_best": 0.6519579291343689, "latent_best": 0.8570027351379395, "adapted_best": 0.8570027351379395, "support_best": 0.9740170240402222, "gp": 0.8570027351379395}
+{"task": "symbolicgpt_subset/test/task_000018", "reference_best": -0.5467756986618042, "latent_best": 0.6232335567474365, "adapted_best": 0.6232335567474365, "support_best": 0.7238948345184326, "gp": -0.1900554895401001}
+{"task": "symbolicgpt_subset/test/task_000019", "reference_best": -0.10991764068603516, "latent_best": -0.05551624298095703, "adapted_best": -0.05551624298095703, "support_best": 0.4548801779747009, "gp": null}
+{
+  "status": "complete",
+  "algorithm": "latent_pushforward_e2e_gate",
+  "task_count": 20,
+  "reference": {
+    "task_count": 20,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": 0.10981771051883697,
+    "median_r2_mean": -0.1481015056371689,
+    "mean_r2": -0.2161715015769005,
+    "valid_rate": 0.9,
+    "constant_rate": 0.1
+  },
+  "latent": {
+    "task_count": 20,
+    "task_success_rate": 0.05,
+    "population_success": 0.00625,
+    "best_r2_mean": 0.28187206387519836,
+    "median_r2_mean": -0.14599933624267578,
+    "mean_r2": -0.1793246604502201,
+    "valid_rate": 0.9,
+    "constant_rate": 0.1
+  },
+  "adapted": {
+    "task_count": 20,
+    "task_success_rate": 0.1,
+    "population_success": 0.0125,
+    "best_r2_mean": 0.4345409393310547,
+    "median_r2_mean": -0.13606320917606354,
+    "mean_r2": -0.1667009297758341,
+    "valid_rate": 0.88125,
+    "constant_rate": 0.11875
+  },
+  "controlled": {
+    "task_count": 0,
+    "route_mass_before": 0.0,
+    "route_mass_after": 0.0,
+    "complete_hit_before": 0.0,
+    "complete_hit_after": 0.0,
+    "flow_task_success_rate": 0.0
+  },
+  "gp_assisted": {
+    "task_count": 10,
+    "gp_only_task_success_rate": 0.4,
+    "flow_only_task_success_rate": 0.0,
+    "flow_only_population_success": 0.0,
+    "route_mass_before": 2.091053801581144e-06,
+    "route_mass_after": 4.2424511346825235e-06
+  },
+  "gtfree_support_task_rate": 0.35,
+  "seconds": 927.1091791214421,
+  "gt_inference": false
+}

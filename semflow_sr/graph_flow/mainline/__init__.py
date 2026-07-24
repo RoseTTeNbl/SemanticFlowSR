@@ -1,102 +1,108 @@
-"""Strong-reference, reward-support and semantic-preconditioning mainline."""
+"""Canonical simplex SemanticFlowSR mainline.
 
+The public surface is intentionally small:
+
+    reference proposal -> semantic metric -> direct semantic simplex field
+
+Older semantic-posterior/image/cooling modules remain importable only for
+isolated historical diagnostics and are not part of this mainline namespace.
+Register-DFM has its own package and is not imported here.
+"""
+
+from .data_loading import load_task_caches, load_training_caches
 from .endpoint_population import (
     GibbsEndpointLaw,
     SupportSelection,
+    compile_endpoint_family,
     effective_sample_size_ratio,
     ess_controlled_gibbs_law,
-    inverse_cdf_source_targets,
-    risk_seeking_weights,
-    select_risk_seeking_support,
-    source_key_tilt_indices,
-    source_preserving_endpoint,
-    systematic_source_targets,
-)
-from .pipeline import (
-    evaluate_reaction,
-    load_legacy_mainline_checkpoint,
-    load_mainline_checkpoint,
-    run_pipeline_stage,
-    train_reaction,
-)
-from .full_reaction import (
-    MAINLINE_ALGORITHM,
-    FullReactionField,
-    FullReactionHead,
-    complete_route_residual_loss,
-)
-from .preconditioned_tilt import (
-    CoefficientReactionField,
-    FisherPreconditioner,
-    PreconditionedReferenceField,
-    SharedTangentBasis,
-    TaskAdaptedField,
-    TaskLocalRankAdapter,
-    complete_bridge_residual_loss as legacy_complete_bridge_residual_loss,
-    centered_reward_tilt,
-    orthonormalize_fisher_basis,
-    solve_bridge_delta_coefficient,
-    solve_projected_coefficient,
+    load_endpoint_cache,
 )
 from .reference import (
     ConditionalReferenceField,
     load_reference_checkpoint,
+    rollout_task_endpoint,
     rollout_task_population,
     train_gt_reference,
-    train_rlfm_refinement,
+    train_reference,
 )
-from .semantic_advantage import (
-    AdvantageEstimate,
-    SemanticAdvantageCritic,
-    advantage_to_probability_tangent,
-    build_advantage_teacher_batch,
-    estimate_conditional_advantage,
-    probability_tangent_to_sphere,
-    select_advantage_rows,
+from .latent_reference import train_latent_pushforward_reference
+from .route_mixture import train_route_mixture_semantic_gate
+from .semantic_metric import (
+    SemanticMetricConfig,
+    SemanticMetricEncoder,
+    SemanticMetricLoss,
+    canonicalize_function_curve,
+    correlation_semantic_distance,
+    semantic_metric_stress_loss,
 )
+from .semantic_metric_training import load_semantic_metric, train_semantic_metric
+from .semantic_coordinate import TaskSemanticCoordinate, task_semantic_coordinate
+from .semantic_refinement import (
+    FiniteSemanticSupport,
+    SemanticEndpointFlow,
+    finite_support_semantic_state,
+    semantic_reward_endpoint_flow,
+    trust_region_velocity,
+)
+from .semantic_field import (
+    DirectSemanticFieldConfig,
+    DirectSemanticFieldLoss,
+    DirectSemanticSimplexField,
+    TaskLocalEdgeAdapter,
+    direct_semantic_field_loss,
+)
+from .latent_task_adaptation import (
+    LatentTaskAdaptationConfig,
+    LatentTaskAdaptationResult,
+    adapt_task_latent_field,
+)
+from .semantic_field_training import load_semantic_field, train_semantic_field
+from .support_search import RewardSupportBank, batch_affine_fitted_r2, search_reference_support
 
 __all__ = [
-    "MAINLINE_ALGORITHM",
-    "AdvantageEstimate",
     "ConditionalReferenceField",
-    "CoefficientReactionField",
-    "FullReactionField",
-    "FullReactionHead",
-    "FisherPreconditioner",
+    "DirectSemanticFieldConfig",
+    "DirectSemanticFieldLoss",
+    "DirectSemanticSimplexField",
+    "LatentTaskAdaptationConfig",
+    "LatentTaskAdaptationResult",
+    "TaskLocalEdgeAdapter",
+    "TaskSemanticCoordinate",
+    "FiniteSemanticSupport",
     "GibbsEndpointLaw",
-    "PreconditionedReferenceField",
-    "SharedTangentBasis",
-    "SemanticAdvantageCritic",
+    "RewardSupportBank",
+    "SemanticMetricConfig",
+    "SemanticMetricEncoder",
+    "SemanticMetricLoss",
+    "SemanticEndpointFlow",
     "SupportSelection",
-    "TaskLocalRankAdapter",
-    "TaskAdaptedField",
-    "advantage_to_probability_tangent",
-    "build_advantage_teacher_batch",
-    "complete_bridge_residual_loss",
-    "complete_route_residual_loss",
-    "centered_reward_tilt",
-    "orthonormalize_fisher_basis",
-    "estimate_conditional_advantage",
-    "evaluate_reaction",
+    "batch_affine_fitted_r2",
+    "adapt_task_latent_field",
+    "canonicalize_function_curve",
+    "compile_endpoint_family",
+    "correlation_semantic_distance",
     "effective_sample_size_ratio",
     "ess_controlled_gibbs_law",
-    "inverse_cdf_source_targets",
-    "load_mainline_checkpoint",
-    "load_legacy_mainline_checkpoint",
-    "legacy_complete_bridge_residual_loss",
+    "finite_support_semantic_state",
+    "direct_semantic_field_loss",
+    "load_endpoint_cache",
     "load_reference_checkpoint",
-    "probability_tangent_to_sphere",
-    "risk_seeking_weights",
+    "load_semantic_metric",
+    "load_semantic_field",
+    "load_task_caches",
+    "load_training_caches",
+    "rollout_task_endpoint",
     "rollout_task_population",
-    "run_pipeline_stage",
-    "select_advantage_rows",
-    "select_risk_seeking_support",
-    "source_key_tilt_indices",
-    "source_preserving_endpoint",
-    "systematic_source_targets",
-    "solve_bridge_delta_coefficient",
-    "solve_projected_coefficient",
+    "search_reference_support",
+    "semantic_metric_stress_loss",
+    "semantic_reward_endpoint_flow",
+    "task_semantic_coordinate",
     "train_gt_reference",
-    "train_reaction",
-    "train_rlfm_refinement",
+    "train_reference",
+    "train_latent_pushforward_reference",
+    "train_route_mixture_semantic_gate",
+    "train_semantic_metric",
+    "train_semantic_field",
+    "trust_region_velocity",
 ]

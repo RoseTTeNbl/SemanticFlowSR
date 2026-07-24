@@ -1,0 +1,9 @@
+Loaded 200 exported tasks from data/solver_tasks_test/manifest.json
+Skipping 0 cached tasks. Running 200 tasks.
+[1/200] OK  symbolicgpt_subset/test/task_000000  r2=-0.0612  n_sol=1  1325.2s
+[2/200] OK  symbolicgpt_subset/test/task_000001  r2=0.7707  n_sol=8  534.5s
+[3/200] OK  symbolicgpt_subset/test/task_000002  r2=1.0000  n_sol=8  480.7s
+[4/200] OK  symbolicgpt_subset/test/task_000003  r2=1.0000  n_sol=4  378.5s
+[5/200] OK  symbolicgpt_subset/test/task_000004  r2=1.0000  n_sol=4  358.8s
+[6/200] OK  symbolicgpt_subset/test/task_000005  r2=1.0000  n_sol=8  440.0s
+[7/200] OK  symbolicgpt_subset/test/task_000006  r2=0.9995  n_sol=8  458.6s

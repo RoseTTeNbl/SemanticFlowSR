@@ -147,6 +147,7 @@ def layer_balanced_sphere_flow_loss(
     target: torch.Tensor,
     active_rows: torch.Tensor,
     *,
+    sample_weight: torch.Tensor | None = None,
     inactive_weight: float = 0.05,
     eps: float = 1.0e-8,
 ) -> tuple[torch.Tensor, dict[str, float]]:
@@ -175,13 +176,23 @@ def layer_balanced_sphere_flow_loss(
     graph_active = segment_sum(per_row * row_weight, graph_key, batch.num_graphs)
     inactive_count = segment_sum(inactive.to(per_row.dtype), graph_key, batch.num_graphs).clamp_min(1.0)
     graph_inactive = segment_sum(per_row * inactive.to(per_row.dtype), graph_key, batch.num_graphs) / inactive_count
-    loss = (graph_active + float(inactive_weight) * graph_inactive).mean()
+    weights = (
+        torch.ones(batch.num_graphs, device=prediction.device, dtype=prediction.dtype)
+        if sample_weight is None
+        else torch.as_tensor(sample_weight, device=prediction.device, dtype=prediction.dtype).detach()
+    )
+    if weights.ndim != 1 or int(weights.numel()) != batch.num_graphs:
+        raise ValueError("sample_weight must contain one scalar per packed graph")
+    loss = (weights * (graph_active + float(inactive_weight) * graph_inactive)).mean()
     target_active = segment_sum(target_row * row_weight, graph_key, batch.num_graphs)
     relative = graph_active.sum() / target_active.sum().clamp_min(float(eps))
     return loss, {
         "active_loss": float(graph_active.mean().detach().cpu()),
         "inactive_loss": float(graph_inactive.mean().detach().cpu()),
         "relative_fisher_loss": float(relative.detach().cpu()),
+        "reward_weight_mean": float(weights.mean().detach().cpu()),
+        "reward_weight_std": float(weights.std(unbiased=False).detach().cpu()),
+        "reward_weight_max": float(weights.max().detach().cpu()),
     }
 
 

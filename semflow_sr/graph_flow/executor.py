@@ -32,6 +32,8 @@ def execute_soft_graph(
     edge_prob: torch.Tensor,
     probe_x: torch.Tensor,
     variable_mask: torch.Tensor,
+    *,
+    probability_threshold: float = 0.0,
 ) -> SoftGraphOutput:
     """Execute a packed batch.
 
@@ -40,6 +42,29 @@ def execute_soft_graph(
     """
     device = edge_prob.device
     dtype = edge_prob.dtype
+    threshold = max(float(probability_threshold), 0.0)
+    if threshold > 0.0:
+        retained = edge_prob >= threshold
+        row_has_retained = segment_sum(
+            retained.to(edge_prob.dtype), batch.edge_row, batch.num_rows,
+        ) > 0
+        if not bool(row_has_retained.all()):
+            row_max = torch.full(
+                (batch.num_rows,), -torch.inf,
+                dtype=edge_prob.dtype, device=edge_prob.device,
+            )
+            row_max.scatter_reduce_(
+                0, batch.edge_row, edge_prob, reduce="amax", include_self=True,
+            )
+            retained = retained | (edge_prob == row_max[batch.edge_row])
+        semantic_prob = torch.where(
+            retained, edge_prob, torch.zeros_like(edge_prob),
+        )
+        semantic_prob = semantic_prob / segment_sum(
+            semantic_prob, batch.edge_row, batch.num_rows,
+        ).clamp_min(1.0e-12)[batch.edge_row]
+    else:
+        semantic_prob = edge_prob
     probe_x = probe_x.to(device=device, dtype=dtype)
     variable_mask = variable_mask.to(device=device)
     probes = int(probe_x.shape[1])
@@ -63,7 +88,7 @@ def execute_soft_graph(
             continue
         edge_mask = (batch.row_layer[batch.edge_row] == layer) & ~batch.row_is_root[batch.edge_row]
         edges = torch.nonzero(edge_mask, as_tuple=False).flatten()
-        contrib = node_values[:, batch.edge_src[edges]] * edge_prob[edges].unsqueeze(0)
+        contrib = node_values[:, batch.edge_src[edges]] * semantic_prob[edges].unsqueeze(0)
         args = segment_sum(
             contrib.transpose(0, 1), batch.edge_row[edges], batch.num_rows,
         ).transpose(0, 1)
@@ -86,7 +111,7 @@ def execute_soft_graph(
             ).clamp(-1.0e6, 1.0e6)
 
     root_edges = torch.nonzero(batch.row_is_root[batch.edge_row], as_tuple=False).flatten()
-    root_contrib = node_values[:, batch.edge_src[root_edges]] * edge_prob[root_edges].unsqueeze(0)
+    root_contrib = node_values[:, batch.edge_src[root_edges]] * semantic_prob[root_edges].unsqueeze(0)
     root_values = segment_sum(
         root_contrib.transpose(0, 1), batch.edge_graph[root_edges], batch.num_graphs,
     ).transpose(0, 1)

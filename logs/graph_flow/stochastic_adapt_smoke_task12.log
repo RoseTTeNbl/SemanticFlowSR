@@ -1,0 +1,73 @@
+{"task": "symbolicgpt_subset/test/task_000012", "reference_best": 0.13584095239639282, "latent_best": -0.11299729347229004, "adapted_best": -0.11299729347229004, "support_best": 0.9853677749633789, "gp": null}
+{
+  "status": "complete",
+  "algorithm": "latent_pushforward_e2e_gate",
+  "task_count": 1,
+  "reference": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": 0.13584095239639282,
+    "median_r2_mean": -0.10673284530639648,
+    "mean_r2": -0.04557375609874725,
+    "valid_rate": 1.0,
+    "constant_rate": 0.0
+  },
+  "latent": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.11299729347229004,
+    "median_r2_mean": -0.1788172721862793,
+    "mean_r2": -0.35989615321159363,
+    "valid_rate": 0.75,
+    "constant_rate": 0.25
+  },
+  "adapted": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.11299729347229004,
+    "median_r2_mean": -0.1499694585800171,
+    "mean_r2": -0.3465774953365326,
+    "valid_rate": 0.75,
+    "constant_rate": 0.25
+  },
+  "controlled": {
+    "task_count": 0,
+    "route_mass_before": 0.0,
+    "route_mass_after": 0.0,
+    "complete_hit_before": 0.0,
+    "complete_hit_after": 0.0,
+    "flow_task_success_rate": 0.0
+  },
+  "gp_assisted": {
+    "task_count": 0,
+    "gp_only_task_success_rate": 0.0,
+    "flow_only_task_success_rate": 0.0,
+    "flow_only_population_success": 0.0,
+    "route_mass_before": 0.0,
+    "route_mass_after": 0.0
+  },
+  "gtfree_support_task_rate": 1.0,
+  "seconds": 49.96202996466309,
+  "gt_inference": false,
+  "rlfm_adapted": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": 0.13584095239639282,
+    "median_r2_mean": -0.1575242280960083,
+    "mean_r2": -0.29236333072185516,
+    "valid_rate": 0.75
+  },
+  "tilt_matching_adapted": {
+    "task_count": 1,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.11299729347229004,
+    "median_r2_mean": -0.1575242280960083,
+    "mean_r2": -0.3545728921890259,
+    "valid_rate": 0.75
+  }
+}

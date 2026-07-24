@@ -1,186 +1,234 @@
-seed: 20260716
-run_tag: gate_16x4
-cache_tag: semantic_preconditioned_rlfm
+# Canonical SemanticFlowSR mainline.
+#
+# Stages are deliberately gated:
+#   reference proposal -> semantic_metric -> semantic_field -> semantic_refine
+seed: 20260719
+run_tag: semantic_metric_simplex_flow
+cache_tag: gt_depthbalanced_conditional_native5_v1
 cache_root: data/cache/graph_flow
+results_root: results/graph_flow/reference
 
 runtime:
   device: auto
   torch_num_threads: 4
-  profile_step_p95_limit: 0.8
+  profile_steps: 20
+  profile_step_p95_limit: 12.0
 
 data:
-  root: data/generated/symbolicgpt_mixedvars_2000_200_200
-  train_count: 256
-  val_count: 64
-  test_count: 64
-  train_limit: 16
-  test_limit: 4
+  root: data/generated/symbolicgpt_depthbalanced_2000_200_200
+  train_count: 2000
+  val_count: 200
+  test_count: 200
+  train_limit: 1600
+  test_limit: 200
   num_vars_min: 1
   num_vars_max: 5
   num_points: 100
   max_depth: 4
-  seed: 20260716
+  depth_balanced: true
+  seed: 20260718
 
 graph:
-  template: srbench_universal
-  budget: compact
+  num_layers: 5
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
 
 model:
-  hidden: 64
-  probe_count: 4
-  message_layers: 2
-  max_layers: 10
+  hidden: 128
+  probe_count: 8
+  message_layers: 4
+  max_layers: 8
   reachability_gate: false
+  reachability_feature: true
+  semantic_probability_threshold: 0.0001
 
 reference:
   candidate_count: 32
-  gt_family_size: 8
-  gt_min_fitted_r2: 0.999
   candidate_sampler: structured
+  gt_family_size: 8
+  training_family_modes: 1
+  training_endpoint_law: canonical_causal
+  training_bridge: causal_top_down
+  endpoint_epsilon: 0.20
+  beta_star: 8.0
+  minimum_state_time: 0.05
+  maximum_state_time: 0.50
   shared_bank_size: 32
-  shared_bank_seed: 20260716
-  endpoint_epsilon: 0.10
-  # Start reference training with two complete family basins.  The cache still
-  # stores up to eight fibers for later family-hit diagnostics/refinement.
-  training_family_modes: 2
+  shared_bank_seed: 20260718
 
 train:
-  epochs: 3
-  warm_start_epochs: 1
-  task_batch_size: 4
-  task_microbatch_size: 2
+  epochs: 20
+  warm_start_epochs: 20
+  task_batch_size: 8
+  task_microbatch_size: 4
   sources_per_task: 4
-  lr: 0.0003
-  refine_lr: 0.0001
+  task_sampling: gt_structure_balanced
+  lr: 0.0001
+  initial_checkpoint: results/graph_flow/reference/gt_depthbalanced_layerbalanced_native5_1600/reference_flow.pt
   grad_clip: 1.0
-  reset_optimizer_at_refinement: true
-  posterior_candidate_source: on_policy
-  posterior_top_fraction: 0.25
-  posterior_min_reward: 0.95
-  include_bootstrap_in_posterior: false
-  condition_margin: 0.20
-  condition_margin_weight: 0.25
-  source_time_mass: 0.25
+  checkpoint_every: 1
+  active_risk: layer_balanced
+  inactive_weight: 1.0
+  condition_margin: 0.15
+  condition_margin_weight: 0.0
+  condition_diagnostic: true
+  time_strata:
+    - [0.0, 0.0]
+    - [0.01, 0.10]
+    - [0.10, 0.25]
+    - [0.25, 0.50]
+    - [0.50, 0.75]
+    - [0.75, 0.95]
+  source_time_mass: 0.15
   low_time_mass: 0.25
   low_time_max: 0.10
+  time_curriculum: []
+  include_bootstrap_in_posterior: false
+  posterior_candidate_source: cache
 
 eval:
   particles: 16
-  support_particles: 16
-  adaptation_particles: 16
-  validation_particles: 8
-  ode_steps: 4
-  train_diagnostic_tasks: 4
-  adapter_rank: 4
+  ode_steps: 8
+  train_diagnostic_tasks: 64
   adaptation:
-    enabled: true
-    minimum_r2: 0.95
-    top_fraction: 0.25
-    max_modes: 4
-    rank: 4
-    steps: 5
-    lr: 0.01
-    inactive_weight: 0.05
-    inactive_drift_limit: 0.02
-    local_updates_per_round: 3
-    backtracking_scales: [1.0, 0.5, 0.1, 0.05]
-    accept_margin: 0.0
-    skip_solved: true
+    enabled: false
 
-# This explicit stage remains a public, reproducible GT-reference training entry.
-# GT is used only to compile train-only complete-DAG targets; the saved field has
-# the ordinary public interface velocity(q, D, t).
 reference_stage:
-  epochs: 3
-  run_tag: gt_conditional_reference
+  algorithm: gt_bridge
+  epochs: 20
+  run_tag: gt_canonical_causal_stratified_native5_1600
   results_root: results/graph_flow/reference
 
-rlfm_stage:
-  initial_checkpoint: results/graph_flow/reference/conditional_rlfm_stage2/conditional_residual_flow.pt
-  # Optional same-graph coverage enhancement.  The accepted stage-two field is
-  # already the mainline reference and must not be reinterpreted on another
-  # graph template.
-  run_tag: legacy_graph_middle_temperature_optional
+latent_reference_stage:
+  algorithm: on_policy_semantic_mirror_reference
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt
+  task_encoder_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
   results_root: results/graph_flow/reference
-  cache_tag: legacy_graph_middle_temperature_v1
-  stages: 1
-  epochs_per_stage: 2
-  on_policy_particles: 16
-  on_policy_ode_steps: 4
-  target_ess_ratio: 0.60
-  minimum_base_ess_ratio: 0.85
-  grammar_mass: 0.50
-  on_policy_mass: 0.25
-  gt_anchor_mass: 0.25
-  gt_anchor: true
-  endpoint_epsilon: 0.20
-  posterior_min_reward: 0.95
-  deep_active_rows: 8
-  profile_task_limit: 32
-  coverage_task_limit: 32
-  coverage_particles: 16
-  coverage_gate_support_rate: 0.70
-  coverage_gate_deep_fraction: 0.25
-  coverage_gate_unique_expressions: 8.0
-  coverage_gate_condition_gap: 0.10
-  coverage_gate_deterministic_rate: 1.0
-  coverage_gate_inactive_drift: 0.02
-  # Do not post-hoc gate the accepted ungated checkpoint.  This may only be
-  # enabled for a reference trained end-to-end with the same dynamics.
-  reachability_gate: false
-  pair_batch_size: 32
-  training_mode: full_field
-  correction_kind: graph_message
-  correction_message_layers: 2
-  lr: 0.0001
-  grad_clip: 1.0
-
-reaction_stage:
-  mode: disabled_until_covariance_reaction_ready
-  reference_checkpoint: results/graph_flow/reference/conditional_rlfm_stage2/conditional_residual_flow.pt
-  results_root: results/graph_flow/mainline/semantic_tilt_reaction_flow
-  run_tag: gate_16x4
-  task_batch_size: 4
-  particles: 16
-  ode_steps: 4
-  steps: 64
-  profile_steps: 2
-  profile_step_p95_limit: 30.0
-  lr: 0.0003
-  meta_inner_steps: 1
-  meta_inner_lr: 0.01
-  reaction_message_layers: 2
-  grad_clip: 1.0
-  endpoint_tilt_steps: [0.25, 0.125, 0.0625]
-  correction_p95_budget: 0.25
-  target_endpoint_epsilon: 0.10
-  rank: 8
-  basis_message_layers: 5
-  basis_explicit_features: true
-  basis_task_conditioned: true
-  basis_downstream_features: false
-  identity: 0.1
-  tilt_beta: 2.0
-  endpoint_tilt_step: 0.25
-  coefficient_ridge: 0.001
-  coefficient_time_channels: 2
-  minimum_reward_variance: 0.000001
-  minimum_tilt_information: 0.01
-  basis_inactive_weight: 0.05
-  adaptation_rounds: 3
-  exploration_particles: 16
-  explore_when_best_below: 0.95
-  coefficient_scales: [1.0, 0.5, 0.25]
-  collection_coefficient_steps: 1
-  adaptation_times: [0.0, 0.25, 0.5, 0.75]
-  adaptation_accept_margin: 0.0001
-  teacher_rows: 4
-  top_fraction: 0.25
-  max_modes: 4
-  minimum_r2: 0.95
+  run_tag: on_policy_semantic_mirror_reference
+  simplex_steps: 4000
+  validation_tasks: 32
+  validation_sources: 2
+  checkpoint_every: 250
+  log_every: 50
+  simplex_lr: 0.0002
+  weight_decay: 0.0001
+  rollout_steps: 8
+  mirror_kappa_start: 1.1
+  mirror_kappa_end: 1.0
+  mirror_gamma: 1.0
+  mirror_ess_floor: 0.02
+  early_score_gain: 0.25
+  lower_layer_gain: 0.50
+  departure_end_time: 0.15
+  departure_entropy_threshold: 0.80
+  departure_minimum_route_weight: 0.01
+  departure_strength: 0.25
+  maximum_logit_step: 0.25
+  minimum_probability: 0.00000001
+  kinetic_weight: 0.0001
   inactive_weight: 0.05
-  inactive_ratio_limit: 0.02
-  condition_margin: 0.20
-  condition_margin_weight: 0.25
-  critic_weight: 1.0
-  log_every: 4
+  minimum_semantic_speed: 0.01
+  terminal_epsilon: 0.05
+  endpoint_epsilon: 0.20
+  support_endpoint_epsilon: 0.05
+  support_samples_per_proposal: 32
+  freeze_reference_trunk: true
+  model:
+    latent_dim: 128
+    hidden: 128
+    probe_count: 8
+    message_layers: 4
+    max_layers: 8
+    reachability_feature: true
+    dynamics: replicator
+    consequence_features: true
+    normalize_consequence: true
+    residual_fraction: 0.25
+    residual_score_floor: 0.05
+    residual_scale_cap: 5.0
+
+semantic_metric_stage:
+  algorithm: semantic_metric_simplex_flow
+  results_root: results/graph_flow/mainline/semantic_metric
+  run_tag: affine_invariant_metric_r32
+  steps: 4000
+  checkpoint_every: 500
+  task_batch_size: 4
+  pairs_per_task: 8
+  view_keep_fraction: 0.70
+  view_noise_std: 0.01
+  interpolants_per_pair: 3
+  variance_weight: 0.1
+  covariance_weight: 0.01
+  variance_floor: 0.05
+  validation_tasks: 32
+  lr: 0.0003
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  log_every: 50
+  model:
+    max_variables: 5
+    hidden: 192
+    embedding_dim: 64
+    transformer_layers: 3
+    attention_heads: 4
+    dropout: 0.05
+    constant_epsilon: 0.000001
+
+semantic_field_stage:
+  algorithm: direct_semantic_simplex_field
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/metric_stratified_gate32x300/semantic_metric.pt
+  reference_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
+  results_root: results/graph_flow/mainline/direct_semantic_field
+  run_tag: direct_field_gate
+  steps: 6000
+  checkpoint_every: 500
+  bank_size: 8
+  reference_ode_steps: 8
+  minimum_state_time: 0.05
+  maximum_state_time: 0.50
+  beta_star: 8.0
+  trust_radius: 0.05
+  projection_step: 0.05
+  kinetic_weight: 0.001
+  inactive_weight: 0.15
+  minimum_semantic_speed: 0.01
+  initialize_trunk_from_reference: true
+  lr: 0.0002
+  lr_warmup: 200
+  lr_min: 1.0e-5
+  ema_alpha: 0.05
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  log_every: 50
+  checkpoint_every: 200
+  model:
+    latent_dim: 64
+    hidden: 128
+    probe_count: 8
+    message_layers: 4
+    max_layers: 8
+
+semantic_refinement_stage:
+  algorithm: direct_semantic_simplex_field
+  reference_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/metric_stratified_gate32x300/semantic_metric.pt
+  field_checkpoint: results/graph_flow/mainline/direct_semantic_field/direct_field_gate/semantic_field.pt
+  results_root: results/graph_flow/mainline/semantic_metric_simplex_flow
+  run_tag: semantic_reward_velocity_gate8x4
+  split: test
+  task_limit: 8
+  task_offset: 0
+  particles: 4
+  ode_steps: 8
+  support_threshold: 0.01
+  support_rounds: 2
+  support_samples: 32
+  support_elites: 8
+  support_size: 16
+  minimum_support_r2: 0.50
+  reward_beta: 16.0
+  target_ess_ratio: 0.35
+  refinement_rounds: 20
+  refinement_step: 0.05
+  trust_radius: 0.05
+  support_prior_mass: 0.0

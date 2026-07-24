@@ -1,5 +1,30 @@
 # Findings
 
+## 2026-07-19 quotient-flow architecture audit
+
+- `execute_soft_graph` is a mean-field computation and cannot define the semantic
+  quotient: nonlinear operators violate execution-of-expectation equivalence.
+- The retained implementation already has an `a_D`-conditioned y-blind pullback
+  head, but it lacks a distributional semantic state and an explicit
+  `J velocity = semantic velocity` commutation loss.
+- The reference condition gap cannot be reinterpreted after the fact.  The current
+  Stage-0 field has not been projected through `(I-HJ)`, so it is not yet a proven
+  vertical syntax field.  The required gate is measured semantic pushforward norm.
+- The active source package is small, but `preconditioned_tilt.py` and
+  `train_reaction_from_cache.py` retain multiple superseded experimental operators.
+  New code should live in one independent semantic-geometry module, then replace
+  call sites before old classes are removed.
+- Result roots contain dozens of one-off solver-reaction and middle-temperature
+  gates.  Cleanup must preserve external/RLFM baselines, the promoted conditional
+  reference, the running Stage-0 run and a compact set of decisive diagnostics.
+- `GraphBatch` retains its constituent `GraphSpec`s, and the executor already has
+  a vectorized `execute_hard_choice_batch(spec, choices, X)` primitive.  A packed
+  distributional encoder can therefore sample each graph's categorical rows and
+  execute K coherent complete DAGs without adding a symbolic differentiation path.
+- The exact score derivative can be formed in sphere/Fisher coordinates from the
+  sampled one-hot choices and row probabilities; no reachability factor is needed,
+  so full-support dormant routes remain observable.
+
 - 2026-07-15 audit of the new `docs/draft` against the current atom-ITM code found
   the main implementation mismatch: the draft response is
   `Delta(q,D,t,{(q1_i,y_i)},v(q,D,t))`, shared across tasks and trained offline.
@@ -942,3 +967,44 @@
   reaction on those support-bearing tasks. Reference coverage enhancement may
   continue later, but only on the checkpoint's native graph and without blocking
   the reaction mechanism gate.
+- 2026-07-19 implementation audit: the packed graph already retains each local `GraphSpec`, and `execute_hard_choice_batch` can evaluate a coherent batch of complete DAG choices. The distributional quotient implementation therefore does not require another graph representation or decoder; it can be isolated as a semantic geometry module over the existing simplex state.
+- The currently running Stage-0 checkpoint is only a conditional syntax reference candidate. Until `J_\Phi v_ref` is measured and removed, it is not justified to call it vertical. A small condition gap is neither a pass nor a failure by itself.
+- 2026-07-19 theory refinement: the RKHS is an ambient semantic space, while the realizable semantic object is the possibly stratified image `Z_X = Phi_X(Q)`. A learned latent is justified only as a local chart/tangent model of this image; it must be constrained by reconstruction, local metric preservation, and pushforward/commutation tests. Ambient Hilbert straight lines are not generally liftable because the product-categorical family is non-convex.
+- Functional Flow Matching supplies a measure-theoretic FM construction in a separable Hilbert space, but it does not guarantee invariance of `Phi_X(Q)`, finite-probe identifiability, or a horizontal lift. Its role is upper-level motivation, not a proof that the proposed semantic path is realizable.
+- A discrete-flow branch can fairly test the lower transport only if it shares `GraphSpec`, endpoint law, task condition, budgets, and evaluation. Its hard-DAG CTMC semantic pushforward is the generator `L phi`, and its reachable set is a positive jump cone, not the linear image `Im J` used by the simplex branch.
+- External endpoint samples should estimate the reward-tilted semantic law offline. They reduce online variance but introduce a proposal distribution; solver-assisted samples require explicit provenance and either importance correction or an explicit solver-augmented base law.
+- The first real reachability diagnostic exposed a false-positive failure mode: independent online KME samples gave mean reachable energy 0.993 and commutation error 1.9e-4, yet the cross-seed Fisher-lift cosine was only 0.043 and the raw Jacobian condition number was 1e4--1e5. High `kappa_reach` alone is meaningless when near-null singular directions are retained.
+- A fixed five-component completion proposal, importance reweighting, ESS tracking and rank truncation improved the K=320 cross-bank lift cosine to 0.481, ESS to 0.653 and condition numbers to roughly 40--85. Mid/high-time cosine was 0.47--0.76, while low-time cosine remained 0.13--0.32. Therefore the continuous semantic lift is locally plausible but not stable enough for full-time deployment; the reference must own early structure and exact MC lifts remain teachers only.
+- 2026-07-19 live audit: `gt_family_marginal_stage0_warm1600x20` is healthy at the process level and has reached epoch 9/20 after about 3.17 h. Epoch time is roughly 19--20 min. Its logged `condition_bridge_gap` rose from 0.157 to 0.750, but active/relative Fisher losses are non-monotone and low-time relative loss remains about 0.82, so this is condition-separation evidence on teacher bridges, not yet free-rollout success.
+- The discrete 32/8 mechanism gate completed after the CTMC row-mass fix: valid rate 0.9375, mean unique expressions 8/8, best-of-8 success 0.125 and population success 0.015625. This proves the isolated backend runs and remains diverse, but not that its task condition or semantic transport is effective.
+- Static audit shows semantic endpoint laws, a semantic velocity module and an exact Fisher lift exist, but the public `train_graph_mainline.py` does not yet wire tilted semantic endpoint pairs into a trained semantic velocity and then into rollout. The continuous semantic mainline is therefore geometry/diagnostic infrastructure, not yet a completed formal training pipeline.
+- Focused regression after the audit passes 65 tests in 95.23 s across reference, KME/Jacobian/lift, endpoint-law, local-chart, semantic-field and discrete-flow modules.
+- Fresh small-graph reward-tilt test: for four formulas and five times, four independent K=256 complete-DAG banks gave `Cov[psi,R]` cross-seed cosine about 0.992--0.999 with norm CV mostly below 0.10. The upper semantic reward direction can be estimated stably when the proposal has broad reward variance. This does not establish correctness under missing reward modes.
+- Fresh small-graph semantic image test: 16 ambient RFF dimensions had participation rank 1.43 and 95% variance rank 2; at t=0.9 task 1-NN accuracy was 91.7% and between/within distance ratio 5.26. This is evidence of low-dimensional, task-separated branches in the toy image, not evidence of literally disconnected manifolds.
+- Native five-layer probe using the completed depth-balanced reference on four held-out tasks: semantic participation rank 3.86, 95% variance rank 7, high-t task 1-NN 68.75%, and between/within ratio only 1.39. Reward-tilt direction remained numerically stable (mean cross-seed cosine 0.901), but reference best fitted R2 averaged only 0.039 on those four tasks. Thus signal variance is not the main issue there; endpoint support bias/quality is.
+- Mathematical correction to the "separated submanifolds" intuition: the interior product simplex is connected and the KME map is continuous, so its full image is connected. The defensible object is a stratified/branched semantic image with narrow low-temperature basins and nonuniform local rank, not a disjoint union of manifolds. Current data supports local low rank and late-time clustering, but not topological disconnection.
+- The current semantic FM loss is plain Euclidean MSE. Exact equivalence to Fisher horizontal FM requires the quotient metric `delta_u^T (J J^T)^dagger delta_u` (or an explicitly whitened/isometric chart). Until this is wired, semantic-space and simplex-space losses are not formally equivalent.
+- 2026-07-19 semantic-definition correction: executing complete DAGs sampled from a diffuse intermediate simplex is a formally valid expectation but not a stable local semantic label; sampled routes jump across unrelated syntax basins.  The formal map must instead be endpoint anchored: corrupt a clean complete-DAG atom with a known Fisher kernel and train a y-blind denoiser `E_omega(Q_t,X,t)` against the clean expression's functional kernel feature.  Squared denoising regression then estimates the posterior KME `E[zeta_X(C_1)|Q_t,X]`, including the correct prior mean at pure noise, without assigning execution semantics to the corrupted graph itself.
+- The old `semantic_training.py` objective is a single selected endpoint chord and therefore cannot define a reward-tilted semantic law.  It must leave the public mainline.  The replacement keeps all expression/reward pairs, constructs Gibbs weights at adjacent temperatures, uses an exact maximal-diagonal coupling between the finite marginals, and tests the resulting semantic velocity through the learned map's Jacobian before any amortized semantic field is trained.
+- The learned semantic map should be a graph-shaped neural denoising executor, not the fixed numerical soft executor.  It reads only `(q, GraphSpec, X, t)`, propagates probability-weighted candidate-node tokens through primitive/layer-aware learned updates, pools the root simplex and predicts the clean endpoint functional feature.  `y` and reward are forbidden inputs.
+- 32-task endpoint-anchor audit: 30 tasks have compilable clean families and 98 clean endpoint records.  After subtracting the fixed train-corpus feature mean, the target semantic anchors have effective rank 8.75, mean between-task distance 1.115, and exactly zero within-task equivalent-family spread.  Therefore the target semantic space is neither collapsed nor inconsistent; a failed denoiser gate must be attributed to the learned map/training support, not the clean functional anchors.
+- Tilt Matching does not require assigning an intrinsic semantic value to an intermediate state.  Its intermediate interpolant is only the conditioning variable in `b_{t,a}(q)=E[U_t^a|Q_t^a=q]`; endpoint reward enters through the exact Esscher reweighting or the covariance/ITM regression target.  On the graph simplex this can be applied directly to deterministic complete-DAG endpoints and independent fresh sources, eliminating the learned intermediate semantic map from the formal path.
+- A fuzzy simplex has no unique task-independent semantic distribution.  `C~product(q)` defines one model-induced pushforward law, while `P(C_1|Q_t=q)` is a different posterior that depends on a specified endpoint prior, source law and corruption kernel.  A reference rollout probability state is not automatically calibrated as either one.  Deterministic complete expressions have unambiguous functional semantics; intermediate states may remain conditioning variables without being semantically executed.
+- The proposed finite-bank formula needs correction: a Bayesian endpoint posterior is `alpha_i(q,t) proportional pi_i K_t(q|e_i)` only when `K_t` is the actual corruption likelihood and `pi_i` is the endpoint prior.  Multiplying `pi_q(C_i)` by an arbitrary Fisher similarity double-uses q and is not a derived posterior.  An analytic barycentric chart is defined everywhere but does not by itself remove semantic covariate shift or bank-coverage error.
+- Discrete Flow Matching likewise avoids intermediate semantic execution: it learns the endpoint posterior `p_{1|t}(x_1|z)` and obtains a legal CTMC probability velocity by marginalizing conditional paths.  This makes DFM especially natural for joint symbolic routes, but it is not logically forced; continuous Fisher FM/Tilt Matching is still valid if exact deterministic-endpoint regression realizes complete routes.  The fair decision is a matched continuous-TM versus coherent-corruption CTMC gate with the same endpoint law, rewards and budgets.
+- 2026-07-19 latent baseline correction: a deterministic ODE whose source is only
+  one of finitely many semantic atoms cannot split an atom's `1/N` mass into an
+  arbitrary Gibbs target. Independent CFM targets without retained source entropy
+  regress toward conditional means. The implemented baseline therefore carries an
+  independent `U(0,1)` source fingerprint through the field; inverse-CDF Gibbs
+  assignment makes the target deterministic conditional on that key while leaving
+  the transported state in the audited semantic coordinate space.
+- Register DFM has a materially different and testable inductive bias: complete
+  construction blocks are refreshed by a legal CTMC while the denoiser observes
+  the numerical curves of currently written registers. This preserves joint
+  operator/argument decisions and exposes intermediate symbolic semantics without
+  assigning a function to a diffuse product-simplex state.
+- Formal register-DFM profiling found 91.44% compiler coverage (1463/1600), 3084
+  extra reward-weighted modes, about 0.35--0.50 seconds per steady GPU step, and a
+  healthy initial loss decline from 5.17 to roughly 1--2. The result is not yet a
+  quality claim; free-rollout R2 and population success remain the deciding metrics.

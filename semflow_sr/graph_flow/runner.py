@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import math
+import os
 import random
 import time
 from pathlib import Path
@@ -22,6 +23,7 @@ from . import (
     GraphVelocity,
     GraphVelocityConfig,
     build_graph_spec,
+    causal_sphere_bridge,
     decode_graph,
     pack_graphs,
     probability_to_sphere,
@@ -36,6 +38,7 @@ from .baselines import (
     grouped_exponential_reward_weights,
     grouped_risk_seeking_weights,
     reward_weighted_sphere_flow_loss,
+    layer_balanced_sphere_flow_loss,
     repeat_adapted_context,
     sample_complete_graph_targets,
     trace_coherent_sphere_flow_loss,
@@ -52,17 +55,84 @@ from .data import (
     assign_nearest_family_to_sources,
 )
 from .compiler import compile_expression, compile_expression_family
-from .executor import state_from_choices
+from .executor import decode_choices, state_from_choices
 from .spec import segment_sum
 from ..sr.parser import parse_formula
+from ..sr.ops import get_op
 
 
 RLFM_ALGORITHM = "rlfm_complete_graph"
+DIRECT_FISHER_FM_ALGORITHM = "direct_simplex_fisher_fm"
+
+
+def _atomic_torch_save(payload: dict, path: Path) -> None:
+    """Write a checkpoint without exposing a partially serialized file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    torch.save(payload, temporary)
+    temporary.replace(path)
+
+
+def _reference_checkpoint_payload(
+    *, model, optimizer, model_cfg, cfg, objective_name: str,
+    cache_cfg: dict, run_tag: str, initial_checkpoint: str,
+    epoch: int | None = None, curve: list[dict] | None = None,
+) -> dict:
+    payload = {
+        "algorithm": objective_name,
+        "model": model.state_dict(),
+        "model_config": model_cfg.__dict__,
+        "graph": cfg.get("graph", {}),
+        "reference": cache_cfg,
+        "theta0_conditioning": "none",
+        "gt_conditioning": "none_at_inference",
+        "training_gt_warm_start": bool(
+            objective_name == DIRECT_FISHER_FM_ALGORITHM
+            or (
+                objective_name == RLFM_ALGORITHM
+                and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
+            )
+        ),
+        "training_expert_replay": bool(
+            objective_name == RLFM_ALGORITHM
+            and cfg.get("train", {}).get("include_bootstrap_in_posterior", False)
+        ),
+        "state_parameterization": "sqrt_probability_product_sphere",
+        "endpoint_law": (
+            str(cfg.get("reference", {}).get(
+                "training_endpoint_law", "complete_graph_reward_posterior",
+            ))
+            if objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}
+            else "annealed_source_gibbs_path"
+        ),
+        "objective": cfg.get("objective", {}),
+        "single_velocity_network": True,
+        "run_tag": run_tag,
+        "initial_checkpoint": initial_checkpoint or None,
+    }
+    if epoch is not None:
+        payload["epoch"] = int(epoch)
+        payload["optimizer"] = optimizer.state_dict()
+        payload["train_curve"] = list(curve or ())
+    return payload
 
 
 def run_rlfm(cfg: dict, *, profile_only: bool = False) -> dict:
     """Run the isolated RLFM comparison baseline."""
     return _run(_algorithm_config(cfg, RLFM_ALGORITHM), profile_only=profile_only)
+
+
+def run_direct_fisher_fm(cfg: dict, *, profile_only: bool = False) -> dict:
+    """Train direct conditional Fisher flow matching on the graph simplex.
+
+    Unlike RLFM this baseline uses the train-only GT endpoint family for every
+    epoch and never changes the endpoint law with reward, semantic latent
+    variables, or test-time adaptation.
+    """
+    return _run(
+        _algorithm_config(cfg, DIRECT_FISHER_FM_ALGORITHM),
+        profile_only=profile_only,
+    )
 
 
 def _active_route_signature(candidate) -> tuple[tuple[int, int], ...]:
@@ -100,26 +170,187 @@ def _select_distinct_family_modes(family, count: int):
     return tuple(candidates[index] for index in selected)
 
 
-def _gt_structure_balanced_order(caches, rng: random.Random) -> list[int]:
-    """Round-robin shallow/medium/deep GT tasks without changing their loss."""
-    buckets = {"shallow": [], "medium": [], "deep": [], "missing": []}
+def _sample_complete_family_modes(
+    family,
+    count: int,
+    generator: torch.Generator,
+    *,
+    reward_temperature: float | None = None,
+):
+    """Sample complete DAG modes from a task-level endpoint law.
+
+    Sampling happens once per complete candidate, never independently per row.
+    This preserves operator/argument/root correlation while removing the old
+    permanent source-fingerprint route assignment.  Standard conditional FM on
+    these sampled bridges learns the marginal velocity induced by this endpoint
+    law through its conditional-expectation optimum.
+    """
+    family = tuple(family)
+    if not family or int(count) <= 0:
+        raise ValueError("family sampling requires candidates and a positive count")
+    rewards = torch.tensor(
+        [float(candidate.fitted_r2) for candidate in family],
+        dtype=torch.float64,
+    )
+    if reward_temperature is None or float(reward_temperature) <= 0.0:
+        probabilities = torch.full_like(rewards, 1.0 / len(family))
+    else:
+        logits = (rewards - rewards.max()) / float(reward_temperature)
+        probabilities = torch.softmax(logits, dim=0)
+    indices = torch.multinomial(
+        probabilities.to(dtype=torch.float32),
+        int(count),
+        replacement=True,
+        generator=generator,
+    )
+    return tuple(family[int(index)] for index in indices.tolist()), probabilities
+
+
+def _assign_source_keyed_family_modes(
+    family,
+    sources: torch.Tensor,
+    spec,
+    *,
+    reward_temperature: float | None = None,
+):
+    """Deterministically couple each source basin to one complete family mode.
+
+    A deterministic ODE cannot realize a non-degenerate endpoint law when the
+    same ``(q0, D)`` is assigned a fresh random endpoint on every presentation:
+    the FM optimum is the route average at low time.  The source simplex already
+    contains task-independent randomness, so use a stable source-local key to
+    select a complete mode.  No route id is exposed to the public field.
+    """
+    family = tuple(family)
+    if not family or int(sources.shape[0]) <= 0:
+        raise ValueError("source-keyed family assignment requires sources and modes")
+    rewards = torch.tensor(
+        [float(candidate.fitted_r2) for candidate in family], dtype=torch.float64,
+    )
+    if reward_temperature is None or float(reward_temperature) <= 0.0:
+        probabilities = torch.full_like(rewards, 1.0 / len(family))
+    else:
+        logits = (rewards - rewards.max()) / float(reward_temperature)
+        probabilities = torch.softmax(logits, dim=0)
+
+    # The first argument simplex is present in every graph shape and remains
+    # part of q0.  Its log-ratio supplies a broad, reproducible source key.
+    base_assignment = assign_family_to_sources(
+        sources, 1_000_003, spec.row_ptr,
+    ).to(torch.float64)
+    quantile = (base_assignment + 0.5) / 1_000_003.0
+    cumulative = probabilities.cumsum(dim=0)
+    indices = torch.searchsorted(cumulative, quantile.clamp_max(1.0 - 1.0e-12))
+    indices = indices.clamp_max(len(family) - 1)
+    return tuple(family[int(index)] for index in indices.tolist()), probabilities
+
+
+def _gt_structure_balanced_order(caches, rng: random.Random, graph_cfg: dict | None = None) -> list[int]:
+    """Round-robin GT tasks by depth, operator signature, and variable count."""
+    buckets: dict[tuple, list[int]] = {}
     for index, cache in enumerate(caches):
         family = tuple(getattr(cache, "bootstrap_family", ()))
         if not family:
-            buckets["missing"].append(index)
+            buckets.setdefault(("missing", (), int(cache.num_vars)), []).append(index)
             continue
-        active = min(len(candidate.active_rows) for candidate in family)
-        label = "shallow" if active <= 6 else ("medium" if active <= 8 else "deep")
-        buckets[label].append(index)
+        candidate = min(family, key=lambda item: len(item.active_rows))
+        active = len(candidate.active_rows)
+        depth = "shallow" if active <= 6 else ("medium" if active <= 8 else "deep")
+        num_vars = getattr(cache, "num_vars", None)
+        if num_vars is None:
+            signature = ()
+            var_bin = "unknown"
+        else:
+            spec = build_graph_spec(int(num_vars), **(graph_cfg or {}))
+            decoded = decode_choices(spec, candidate.choices)
+            signature = tuple(sorted({
+                get_op(int(node.op_id)).name
+                for node in _walk_expression(decoded.expression)
+                if node.kind == "op"
+            }))
+            var_bin = "one" if int(num_vars) == 1 else ("few" if int(num_vars) <= 3 else "many")
+        buckets.setdefault((depth, signature, var_bin), []).append(index)
     for values in buckets.values():
         rng.shuffle(values)
     order = []
-    labels = ("deep", "medium", "shallow", "missing")
-    while any(buckets[label] for label in labels):
-        for label in labels:
-            if buckets[label]:
-                order.append(buckets[label].pop())
+    keys = sorted(buckets, key=lambda key: ({"deep": 0, "medium": 1, "shallow": 2, "missing": 3}[key[0]], key[1], key[2]))
+    while any(buckets[key] for key in keys):
+        for key in keys:
+            if buckets[key]:
+                order.append(buckets[key].pop())
     return order
+
+
+def _walk_expression(expression):
+    yield expression
+    for child in expression.children:
+        yield from _walk_expression(child)
+
+
+def _expression_structure_metrics(expression) -> dict[str, float]:
+    protected = {
+        "protected_div", "protected_log", "protected_sqrt",
+        "protected_asin", "protected_acos",
+    }
+    nodes = list(_walk_expression(expression))
+    operators = [node for node in nodes if node.kind == "op"]
+    cancellations = 0
+    protected_chains = 0
+    weighted = 0.0
+    for node in operators:
+        op = get_op(int(node.op_id))
+        weighted += float(op.cost)
+        if (
+            op.name in {"sub", "protected_div"}
+            and len(node.children) == 2
+            and node.children[0] == node.children[1]
+        ):
+            cancellations += 1
+        for child in node.children:
+            if child.kind == "op" and op.name in protected:
+                protected_chains += int(get_op(int(child.op_id)).name in protected)
+    return {
+        "depth": float(expression.depth),
+        "complexity": float(expression.complexity),
+        "weighted_complexity": float(weighted),
+        "protected_operator_count": float(sum(
+            get_op(int(node.op_id)).name in protected for node in operators
+        )),
+        "protected_chain_count": float(protected_chains),
+        "cancellation_count": float(cancellations),
+    }
+
+
+def _decoded_route_confidence(spec, probability: torch.Tensor, decoded) -> dict[str, float]:
+    """Confidence of the one fiber actually selected by hard decoding.
+
+    Scores over all graph rows are misleading because inactive rows are
+    intentionally marginalized.  This records only the rows that construct the
+    decoded expression, including the root, so population failures can be
+    attributed to a weak joint route rather than diffuse unused graph mass.
+    """
+    value = torch.as_tensor(probability).float().cpu()
+    margins = []
+    selected = []
+    nonroot_margins = []
+    for row in decoded.active_rows:
+        begin, end = int(spec.row_ptr[row]), int(spec.row_ptr[row + 1])
+        local = value[begin:end]
+        top = torch.topk(local, k=min(2, int(local.numel()))).values
+        margin = float(top[0] - (top[1] if int(top.numel()) == 2 else 0.0))
+        margins.append(margin)
+        selected.append(float(local[int(decoded.choices[row])]))
+        if row != spec.root_row:
+            nonroot_margins.append(margin)
+    return {
+        "active_row_count": len(decoded.active_rows),
+        "route_log_probability": float(sum(torch.log(torch.tensor(selected).clamp_min(1.0e-12)).tolist())),
+        "route_mean_selected_probability": float(sum(selected) / max(len(selected), 1)),
+        "route_min_margin": float(min(margins, default=0.0)),
+        "route_mean_margin": float(sum(margins) / max(len(margins), 1)),
+        "nonroot_route_min_margin": float(min(nonroot_margins, default=0.0)),
+        "root_margin": float(margins[-1] if margins else 0.0),
+    }
 
 
 def _cyclic_source_indices(bank_size: int, count: int, offset: int) -> torch.Tensor:
@@ -130,21 +361,12 @@ def _cyclic_source_indices(bank_size: int, count: int, offset: int) -> torch.Ten
     ], dtype=torch.long)
 
 
-def run_mainline(cfg: dict, *, profile_only: bool = False) -> dict:
-    """Compatibility wrapper for the staged semantic-preconditioned mainline."""
-    from .mainline.pipeline import run_pipeline_stage
-    return run_pipeline_stage(
-        cfg, str(cfg.get("stage", "reaction")), profile_only=profile_only,
-    )
-
-
 def evaluate_rlfm_checkpoint(cfg: dict) -> dict:
     return _run_eval_only(_algorithm_config(cfg, RLFM_ALGORITHM))
 
 
-def evaluate_mainline_checkpoint(cfg: dict) -> dict:
-    from .mainline.pipeline import evaluate_reaction
-    return evaluate_reaction(cfg)
+def evaluate_direct_fisher_fm_checkpoint(cfg: dict) -> dict:
+    return _run_eval_only(_algorithm_config(cfg, DIRECT_FISHER_FM_ALGORITHM))
 
 
 def _run(cfg: dict, *, profile_only: bool = False) -> dict:
@@ -173,7 +395,10 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
     cache_cfg = cfg.get("reference", {})
     train_caches = _load_or_build_caches(
         task_splits["train"], "train", cache_root, cache_cfg, cfg.get("graph", {}), seed,
-        limit=cfg.get("data", {}).get("train_limit"), allow_gt_bootstrap=(objective_name == RLFM_ALGORITHM),
+        limit=cfg.get("data", {}).get("train_limit"),
+        allow_gt_bootstrap=(
+            objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}
+        ),
     )
     cache_summary = _cache_summary(train_caches)
     (diagnostics / "candidate_cache_summary.json").write_text(json.dumps(cache_summary, indent=2))
@@ -206,12 +431,15 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
         (diagnostics / "on_policy_candidates.json").write_text(json.dumps(on_policy_summary, indent=2))
 
     curve = []
+    best_relative_fisher = float("inf")
     epochs = int(cfg.get("train", {}).get("epochs", 3))
     task_batch = int(cfg.get("train", {}).get("task_batch_size", 8))
     sources_per_task = int(cfg.get("train", {}).get("sources_per_task", 4))
     rng = random.Random(seed + 400)
     started = time.perf_counter()
+    global_step = 0
     for epoch in range(epochs):
+        cfg.setdefault("train", {})["_current_epoch"] = int(epoch)
         warm_start_epochs = int(cfg.get("train", {}).get("warm_start_epochs", 0))
         if objective_name == RLFM_ALGORITHM and epoch == warm_start_epochs and epoch > 0:
             refine_lr = float(cfg.get("train", {}).get("refine_lr", cfg.get("train", {}).get("lr", 3.0e-4)))
@@ -221,21 +449,29 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
                 for group in optimizer.param_groups:
                     group["lr"] = refine_lr
         if (
-            objective_name == RLFM_ALGORITHM
-            and epoch < warm_start_epochs
+            (
+                objective_name == DIRECT_FISHER_FM_ALGORITHM
+                or (objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs)
+            )
             and str(cfg.get("train", {}).get("task_sampling", "random")) == "gt_structure_balanced"
         ):
-            order = _gt_structure_balanced_order(train_caches, rng)
+            order = _gt_structure_balanced_order(
+                train_caches, rng, cfg.get("graph", {}),
+            )
         else:
             order = list(range(len(train_caches)))
             rng.shuffle(order)
         metrics = []
         model.train()
         for begin in range(0, len(order), task_batch):
+            cfg.setdefault("train", {})["_current_step"] = int(global_step)
             caches = [train_caches[idx] for idx in order[begin:begin + task_batch]]
             phase = (
                 "gt_warm_start"
-                if objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs
+                if (
+                    objective_name == DIRECT_FISHER_FM_ALGORITHM
+                    or (objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs)
+                )
                 else "reward_posterior"
             )
             loss, batch_metrics = _training_step(
@@ -243,10 +479,34 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
                 phase=phase,
             )
             metrics.append(batch_metrics | {"loss": float(loss)})
+            global_step += 1
         row = {"epoch": epoch + 1, **_mean_dict(metrics), "elapsed_seconds": time.perf_counter() - started}
         curve.append(row)
         print(json.dumps(row), flush=True)
         (diagnostics / "train_curve.json").write_text(json.dumps(curve, indent=2))
+        checkpoint_every = max(int(cfg.get("train", {}).get("checkpoint_every", 1)), 1)
+        if (epoch + 1) % checkpoint_every == 0:
+            epoch_payload = _reference_checkpoint_payload(
+                model=model, optimizer=optimizer, model_cfg=model_cfg, cfg=cfg,
+                objective_name=objective_name, cache_cfg=cache_cfg,
+                run_tag=run_tag, initial_checkpoint=initial_checkpoint,
+                epoch=epoch + 1, curve=curve,
+            )
+            checkpoint_dir = out / "checkpoints"
+            if bool(cfg.get("train", {}).get("retain_epoch_checkpoints", True)):
+                _atomic_torch_save(
+                    epoch_payload, checkpoint_dir / f"epoch_{epoch + 1:03d}.pt",
+                )
+            _atomic_torch_save(epoch_payload, checkpoint_dir / "latest.pt")
+            current_relative = float(row.get("relative_fisher_loss", float("inf")))
+            if current_relative < best_relative_fisher:
+                best_relative_fisher = current_relative
+                best_payload = dict(epoch_payload)
+                best_payload["selection_metric"] = "relative_fisher_loss"
+                best_payload["selection_value"] = best_relative_fisher
+                _atomic_torch_save(
+                    best_payload, checkpoint_dir / "best_relative_fisher.pt",
+                )
         reject_after = int(cfg.get("train", {}).get("reject_after_epoch", 0))
         reject_above = float(cfg.get("train", {}).get("reject_relative_loss_above", float("inf")))
         if reject_after > 0 and epoch + 1 >= reject_after and row["relative_fisher_loss"] > reject_above:
@@ -262,32 +522,24 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
 
     training_seconds = time.perf_counter() - started
 
-    checkpoint = {
-        "algorithm": objective_name,
-        "model": model.state_dict(),
-        "model_config": model_cfg.__dict__,
-        "graph": cfg.get("graph", {}),
-        "reference": cache_cfg,
-        "theta0_conditioning": "none",
-        "gt_conditioning": "none_at_inference",
-        "training_gt_warm_start": bool(
-            objective_name == RLFM_ALGORITHM and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
-        ),
-        "training_expert_replay": bool(
-            objective_name == RLFM_ALGORITHM
-            and cfg.get("train", {}).get("include_bootstrap_in_posterior", False)
-        ),
-        "state_parameterization": "sqrt_probability_product_sphere",
-        "endpoint_law": (
-            "gt_warm_started_complete_graph_reward_posterior"
-            if objective_name == RLFM_ALGORITHM else "annealed_source_gibbs_path"
-        ),
-        "objective": cfg.get("objective", {}),
-        "single_velocity_network": True,
-        "run_tag": run_tag,
-        "initial_checkpoint": initial_checkpoint or None,
-    }
-    torch.save(checkpoint, out / "reference_flow.pt")
+    promoted_training_checkpoint = None
+    best_training_path = out / "checkpoints" / "best_relative_fisher.pt"
+    if (
+        bool(cfg.get("train", {}).get("promote_best_checkpoint", False))
+        and best_training_path.exists()
+    ):
+        best_training = torch.load(
+            best_training_path, map_location="cpu", weights_only=False,
+        )
+        _load_graph_state_compat(model, best_training["model"])
+        promoted_training_checkpoint = str(best_training_path)
+
+    checkpoint = _reference_checkpoint_payload(
+        model=model, optimizer=optimizer, model_cfg=model_cfg, cfg=cfg,
+        objective_name=objective_name, cache_cfg=cache_cfg, run_tag=run_tag,
+        initial_checkpoint=initial_checkpoint,
+    )
+    _atomic_torch_save(checkpoint, out / "reference_flow.pt")
     train_diagnostic = None
     train_diagnostic_tasks = int(cfg.get("eval", {}).get("train_diagnostic_tasks", 0))
     if train_diagnostic_tasks > 0:
@@ -318,6 +570,8 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
     )
     summary = evaluation["summary"] | {
         "training_seconds": training_seconds,
+        "promoted_training_checkpoint": promoted_training_checkpoint,
+        "best_training_relative_fisher": best_relative_fisher,
         "profile": profile,
         "candidate_cache": cache_summary,
     }
@@ -384,7 +638,7 @@ def _run_eval_only(cfg: dict) -> dict:
 
 def _training_step(model, optimizer, caches, model_cfg, cfg, device, rng, *, sources_per_task: int, phase: str = "reward_posterior"):
     objective_name = str(cfg["algorithm"])
-    if objective_name != RLFM_ALGORITHM:
+    if objective_name not in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}:
         raise ValueError(f"unknown graph-flow objective: {objective_name}")
     if not caches:
         raise ValueError("RLFM training step requires at least one task")
@@ -432,8 +686,24 @@ def _sample_bridge_time(rng: random.Random, train_cfg: dict) -> float:
     denoiser.  A source atom teaches ``D`` and the smooth source fingerprint to
     choose a complete family basin before route evidence appears.
     """
+    strata = train_cfg.get("time_strata", ())
+    if strata:
+        index = int(train_cfg.get("_current_step", 0)) % len(strata)
+        lower, upper = (float(value) for value in strata[index])
+        if not (0.0 <= lower <= upper <= 1.0):
+            raise ValueError("every bridge time stratum must satisfy 0 <= lower <= upper <= 1")
+        return lower if lower == upper else lower + (upper - lower) * rng.random()
+
     source_mass = float(train_cfg.get("source_time_mass", 0.25))
     low_mass = float(train_cfg.get("low_time_mass", 0.25))
+    epoch = int(train_cfg.get("_current_epoch", 0))
+    elapsed = 0
+    for stage in train_cfg.get("time_curriculum", ()):
+        elapsed += int(stage.get("epochs", 0))
+        if epoch < elapsed:
+            source_mass = float(stage.get("source_time_mass", source_mass))
+            low_mass = float(stage.get("low_time_mass", low_mass))
+            break
     low_max = float(train_cfg.get("low_time_max", 0.10))
     if source_mass < 0.0 or low_mass < 0.0 or source_mass + low_mass > 1.0:
         raise ValueError("source_time_mass and low_time_mass must be non-negative and sum to <= 1")
@@ -451,6 +721,9 @@ def _rlfm_microbatch_loss(
     selected = []
     graph_groups = []
     rewards = []
+    family_mode_counts = []
+    family_endpoint_entropies = []
+    sampled_family_modes = []
     posterior_mode = str(cfg.get("train", {}).get("target_mode", "complete_posterior"))
     bootstrap_count = 0
     supported_tasks = 0
@@ -481,7 +754,20 @@ def _rlfm_microbatch_loss(
         generator = torch.Generator().manual_seed(rng.randrange(0, 2**31 - 1))
         bootstrap = getattr(cache, "bootstrap_candidate", None)
         bootstrap_family = tuple(getattr(cache, "bootstrap_family", ()))
-        if phase == "gt_warm_start" and bootstrap_family:
+        endpoint_law = str(
+            cfg.get("reference", {}).get(
+                "training_endpoint_law", "family_marginal",
+            )
+        )
+        if phase == "gt_warm_start" and endpoint_law == "canonical_causal":
+            if bootstrap is None:
+                continue
+            candidates = [bootstrap] * count
+            family_mode_counts.append(1)
+            family_endpoint_entropies.append(0.0)
+            sampled_family_modes.append(1)
+            bootstrap_count += count
+        elif phase == "gt_warm_start" and bootstrap_family:
             requested_modes = max(
                 1,
                 int(cfg.get("reference", {}).get("training_family_modes", 2)),
@@ -490,12 +776,31 @@ def _rlfm_microbatch_loss(
             family_modes = _select_distinct_family_modes(
                 bootstrap_family, mode_count,
             )
-            family_index = assign_family_to_sources(
-                sources, len(family_modes), row_ptr=spec.row_ptr,
+            if endpoint_law not in {"family_marginal", "source_keyed_family"}:
+                raise ValueError(
+                    "Stage-0 GT reference only supports a complete-family "
+                    f"marginal endpoint law, got {endpoint_law!r}"
+                )
+            family_temperature = cfg.get("reference", {}).get(
+                "family_reward_temperature", None,
             )
-            candidates = [
-                family_modes[int(index)] for index in family_index.tolist()
-            ]
+            if endpoint_law == "source_keyed_family":
+                candidates, family_probability = _assign_source_keyed_family_modes(
+                    family_modes, sources, spec,
+                    reward_temperature=family_temperature,
+                )
+            else:
+                candidates, family_probability = _sample_complete_family_modes(
+                    family_modes, count, generator,
+                    reward_temperature=family_temperature,
+                )
+            family_mode_counts.append(len(family_modes))
+            family_endpoint_entropies.append(float(
+                -(family_probability * family_probability.clamp_min(1.0e-12).log()).sum()
+            ))
+            sampled_family_modes.append(len({
+                _active_route_signature(candidate) for candidate in candidates
+            }))
             bootstrap_count += count
         elif phase == "gt_warm_start" and bootstrap is not None:
             candidates = [bootstrap] * count
@@ -549,7 +854,28 @@ def _rlfm_microbatch_loss(
     task_context = model.encode_task_context(task_context)
     group_tensor = torch.tensor(graph_groups, device=device, dtype=torch.long)
     context = task_context.index_select(group_tensor)
-    sphere_t, target = sphere_bridge(batch, p0, p1, t)
+    bridge_name = str(
+        cfg.get("reference", {}).get("training_bridge", "simultaneous")
+    )
+    if bridge_name in {
+        "causal_top_down", "causal_bottom_up", "causal_bidirectional",
+    }:
+        causal_order = {
+            "causal_top_down": "top_down",
+            "causal_bottom_up": "bottom_up",
+            "causal_bidirectional": "bidirectional",
+        }[bridge_name]
+        sphere_t, target, frontier, row_progress = causal_sphere_bridge(
+            batch, p0, p1, active, t, order=causal_order,
+        )
+        loss_active = frontier
+    elif bridge_name in {"simultaneous", "fisher_geodesic"}:
+        sphere_t, target = sphere_bridge(batch, p0, p1, t)
+        frontier = active
+        row_progress = active.to(p0.dtype) * float(t)
+        loss_active = active
+    else:
+        raise ValueError(f"unknown reference training bridge: {bridge_name!r}")
     prediction = model.forward_sphere(batch, sphere_t, context, t)
     reward_tensor = torch.tensor(rewards, device=device, dtype=prediction.dtype)
     if phase == "gt_warm_start" or posterior_mode == "complete_posterior":
@@ -567,24 +893,38 @@ def _rlfm_microbatch_loss(
             alpha=float(cfg.get("train", {}).get("reward_alpha", 0.0)),
             max_weight=float(cfg.get("train", {}).get("reward_weight_max", 20.0)),
         )
-    if str(cfg.get("train", {}).get("active_risk", "trace")) == "trace":
+    active_risk = str(cfg.get("train", {}).get("active_risk", "trace"))
+    if active_risk == "trace":
         loss, metrics = trace_coherent_sphere_flow_loss(
-            batch, prediction, target, active,
+            batch, prediction, target, loss_active,
             sample_weight=weights,
             risk_temperature=float(cfg.get("train", {}).get("trace_risk_temperature", 0.1)),
             inactive_weight=float(cfg.get("train", {}).get("inactive_weight", 0.05)),
         )
-    else:
-        loss, metrics = reward_weighted_sphere_flow_loss(
-            batch, prediction, target, active,
+    elif active_risk == "layer_balanced":
+        loss, metrics = layer_balanced_sphere_flow_loss(
+            batch, prediction, target, loss_active,
             sample_weight=weights,
             inactive_weight=float(cfg.get("train", {}).get("inactive_weight", 0.05)),
         )
+    elif active_risk in {"row_mean", "mean"}:
+        loss, metrics = reward_weighted_sphere_flow_loss(
+            batch, prediction, target, loss_active,
+            sample_weight=weights,
+            inactive_weight=float(cfg.get("train", {}).get("inactive_weight", 0.05)),
+        )
+    else:
+        raise ValueError(f"unknown active_risk: {active_risk!r}")
     condition_weight = float(cfg.get("train", {}).get("condition_margin_weight", 0.0))
     condition_margin = float(cfg.get("train", {}).get("condition_margin", 0.0))
     condition_loss = prediction.sum() * 0.0
     condition_gap = 0.0
-    if condition_weight > 0.0 and condition_margin > 0.0 and len(caches) > 1:
+    condition_diagnostic = bool(
+        cfg.get("train", {}).get("condition_diagnostic", False)
+    )
+    if (
+        (condition_weight > 0.0 and condition_margin > 0.0) or condition_diagnostic
+    ) and len(caches) > 1:
         # Use the same source/target bridges and only permute D.  This teaches
         # the existing conditional field to react to the task, without adding a
         # planner, route input, or a second network.
@@ -593,18 +933,19 @@ def _rlfm_microbatch_loss(
         )
         shuffled_prediction = model.forward_sphere(batch, sphere_t, shuffled_context, t)
         correct_graph_loss = _per_graph_bridge_loss(
-            batch, prediction, target, active,
+            batch, prediction, target, loss_active,
             inactive_weight=float(cfg.get("train", {}).get("inactive_weight", 0.05)),
         )
         shuffled_graph_loss = _per_graph_bridge_loss(
-            batch, shuffled_prediction, target, active,
+            batch, shuffled_prediction, target, loss_active,
             inactive_weight=float(cfg.get("train", {}).get("inactive_weight", 0.05)),
         )
         condition_loss = torch.relu(
             condition_margin + correct_graph_loss - shuffled_graph_loss
         ).mean()
         condition_gap = float((shuffled_graph_loss - correct_graph_loss).mean().detach().cpu())
-        loss = loss + condition_weight * condition_loss
+        if condition_weight > 0.0:
+            loss = loss + condition_weight * condition_loss
     metrics.update({
         "sample_reward_mean": float(reward_tensor.mean().detach().cpu()),
         "sample_reward_max": float(reward_tensor.max().detach().cpu()),
@@ -615,13 +956,83 @@ def _rlfm_microbatch_loss(
         "condition_margin_loss": float(condition_loss.detach().cpu()),
         "condition_bridge_gap": condition_gap,
         "source_bank_offset": float(source_bank_offset),
+        "family_mode_count": float(
+            sum(family_mode_counts) / max(len(family_mode_counts), 1)
+        ),
+        "family_endpoint_entropy": float(
+            sum(family_endpoint_entropies) / max(len(family_endpoint_entropies), 1)
+        ),
+        "sampled_family_mode_count": float(
+            sum(sampled_family_modes) / max(len(sampled_family_modes), 1)
+        ),
+        "causal_bridge": float(bridge_name.startswith("causal_")),
+        "causal_bottom_up": float(bridge_name == "causal_bottom_up"),
+        "causal_bidirectional": float(bridge_name == "causal_bidirectional"),
+        "frontier_row_fraction": float(frontier.float().mean().detach().cpu()),
+        "frontier_root_fraction": float(
+            (
+                (frontier & batch.row_is_root).float().sum()
+                / frontier.float().sum().clamp_min(1.0)
+            ).detach().cpu()
+        ),
+        "frontier_layer_mean": float(
+            (
+                batch.row_layer.to(prediction.dtype)[frontier].mean()
+                if bool(frontier.any()) else prediction.new_tensor(-1.0)
+            ).detach().cpu()
+        ),
+        "completed_route_row_fraction": float(
+            (
+                ((row_progress >= 1.0) & active).float().sum()
+                / active.float().sum().clamp_min(1.0)
+            ).detach().cpu()
+        ),
     })
     low_max = float(cfg.get("train", {}).get("low_time_max", 0.10))
     time_bin = "source" if float(t) == 0.0 else ("low" if float(t) <= low_max else "mid_high")
     metrics[f"{time_bin}_relative_fisher_loss"] = metrics["relative_fisher_loss"]
     metrics[f"{time_bin}_active_loss"] = metrics["active_loss"]
     metrics[f"{time_bin}_inactive_loss"] = metrics["inactive_loss"]
+    metrics.update(_depth_time_bridge_metrics(
+        batch, prediction, target, active,
+        supervised_active=loss_active, time_bin=time_bin,
+    ))
     return loss, metrics
+
+
+def _depth_time_bridge_metrics(
+    batch, prediction, target, active, *, supervised_active=None, time_bin: str,
+):
+    """Report relative Fisher error by complete-route depth and time bin."""
+    row_error = segment_sum(
+        (prediction - target).square(), batch.edge_row, batch.num_rows,
+    )
+    row_target = segment_sum(target.square(), batch.edge_row, batch.num_rows)
+    active = torch.as_tensor(active, device=row_error.device, dtype=torch.bool)
+    supervised = (
+        active if supervised_active is None else torch.as_tensor(
+            supervised_active, device=row_error.device, dtype=torch.bool,
+        )
+    )
+    graph_active = segment_sum(
+        active.to(row_error.dtype), batch.row_graph, batch.num_graphs,
+    )
+    labels = {
+        "shallow": graph_active <= 6,
+        "medium": (graph_active > 6) & (graph_active <= 8),
+        "deep": graph_active > 8,
+    }
+    metrics = {}
+    for label, graph_mask in labels.items():
+        row_mask = supervised & graph_mask[batch.row_graph]
+        count = int(graph_mask.sum().item())
+        metrics[f"{label}_graph_fraction"] = count / max(batch.num_graphs, 1)
+        if count:
+            relative = row_error[row_mask].sum() / row_target[row_mask].sum().clamp_min(1.0e-8)
+            value = float(relative.detach().cpu())
+            metrics[f"{label}_relative_fisher_loss"] = value
+            metrics[f"{label}_{time_bin}_relative_fisher_loss"] = value
+    return metrics
 
 
 def _per_graph_bridge_loss(batch, prediction, target, active, *, inactive_weight: float):
@@ -749,7 +1160,7 @@ def _collect_on_policy_candidates(model, caches, model_cfg, cfg, device, *, seed
 
 
 def _make_model(objective_name, model_cfg, device):
-    if objective_name == RLFM_ALGORITHM:
+    if objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}:
         return GraphVelocity(model_cfg).to(device)
     raise ValueError(f"unknown graph-flow objective: {objective_name}")
 
@@ -767,7 +1178,13 @@ def _profile(model, optimizer, caches, model_cfg, cfg, device):
         start = time.perf_counter()
         phase = (
             "gt_warm_start"
-            if str(cfg["algorithm"]) == RLFM_ALGORITHM and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
+            if (
+                str(cfg["algorithm"]) == DIRECT_FISHER_FM_ALGORITHM
+                or (
+                    str(cfg["algorithm"]) == RLFM_ALGORITHM
+                    and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
+                )
+            )
             else "reward_posterior"
         )
         _training_step(
@@ -1129,6 +1546,12 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
         adapted_unique.append(len({row.expression for row in adapted_rows}))
         unique = len({row.expression for row in learned_rows})
         for particle, row in enumerate(learned_rows):
+            local_decoded = decode_graph(GraphState(
+                spec,
+                probs[
+                    int(batch.graph_edge_ptr[particle]):int(batch.graph_edge_ptr[particle + 1])
+                ].detach().cpu(),
+            ))
             samples.append({
                 "task_id": cache.task_id,
                 "num_vars": cache.num_vars,
@@ -1138,6 +1561,15 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
                 "fitted_r2": row.fitted_r2,
                 "raw_r2": row.raw_r2,
                 "valid": row.valid,
+                "active_rows": len(local_decoded.active_rows),
+                "structure": _expression_structure_metrics(local_decoded.expression),
+                "route_confidence": _decoded_route_confidence(
+                    spec,
+                    probs[
+                        int(batch.graph_edge_ptr[particle]):int(batch.graph_edge_ptr[particle + 1])
+                    ].detach().cpu(),
+                    local_decoded,
+                ),
                 "trajectory_edges": trajectory[particle],
                 "reward_best_candidate_trajectory_edges": reward_best_trajectory[particle],
                 "reward_best_candidate_expression": best_candidate.expression,
@@ -1453,10 +1885,25 @@ def _load_or_build_caches(
         x = torch.tensor(task.X_train, dtype=torch.float32)
         y = torch.tensor(task.y_train, dtype=torch.float32)
         spec = build_graph_spec(int(x.shape[1]), **graph_cfg)
-        cache = torch.load(path, map_location="cpu", weights_only=False) if path.exists() else None
+        def safe_load(candidate):
+            if not candidate.exists():
+                return None
+            try:
+                return torch.load(candidate, map_location="cpu", weights_only=False)
+            except (EOFError, OSError, RuntimeError):
+                return None
+
+        def atomic_save(value, destination):
+            temporary = destination.with_suffix(
+                destination.suffix + f".{os.getpid()}.tmp"
+            )
+            torch.save(value, temporary)
+            temporary.replace(destination)
+
+        cache = safe_load(path)
         if cache is None and legacy_path.exists():
-            legacy = torch.load(legacy_path, map_location="cpu", weights_only=False)
-            if str(getattr(legacy, "task_id", "")) == task_name:
+            legacy = safe_load(legacy_path)
+            if legacy is not None and str(getattr(legacy, "task_id", "")) == task_name:
                 cache = legacy
         compatible = cache is not None and (
             str(getattr(cache, "task_id", "")) == task_name
@@ -1477,7 +1924,7 @@ def _load_or_build_caches(
             )
         )
         if compatible and not path.exists():
-            torch.save(cache, path)
+            atomic_save(cache, path)
         if not compatible:
             bootstrap_expression = None
             if allow_gt_bootstrap and task.expression:
@@ -1503,7 +1950,7 @@ def _load_or_build_caches(
             cache.diagnostics["bootstrap_requested"] = bool(
                 allow_gt_bootstrap and task.expression
             )
-            torch.save(cache, path)
+            atomic_save(cache, path)
         out.append(cache)
     return out
 
@@ -1539,6 +1986,7 @@ def _ensure_dataset(data_cfg: dict) -> Path:
             num_points=int(data_cfg.get("num_points", 100)),
             max_depth=int(data_cfg.get("max_depth", 4)),
             seed=int(data_cfg.get("seed", 20260713)),
+            depth_balanced=bool(data_cfg.get("depth_balanced", False)),
         ))
     return root
 
@@ -1576,7 +2024,14 @@ def _ground_truth(cache):
 def _algorithm_config(cfg: dict, algorithm: str) -> dict:
     out = copy.deepcopy(cfg)
     declared = str(out.get("objective", {}).get("name", ""))
-    aliases = {RLFM_ALGORITHM: {"", "rlfm", "rlfm_weighted", RLFM_ALGORITHM}}
+    aliases = {
+        RLFM_ALGORITHM: {"", "rlfm", "rlfm_weighted", RLFM_ALGORITHM},
+        DIRECT_FISHER_FM_ALGORITHM: {
+            "direct_fisher_fm",
+            "simplex_fisher_fm",
+            DIRECT_FISHER_FM_ALGORITHM,
+        },
+    }
     if algorithm not in aliases:
         raise ValueError(f"unknown isolated baseline algorithm: {algorithm!r}")
     if declared not in aliases[algorithm]:

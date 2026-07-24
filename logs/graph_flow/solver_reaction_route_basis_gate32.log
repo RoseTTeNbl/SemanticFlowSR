@@ -1,0 +1,224 @@
+Loaded 32 training caches. Device: cuda
+Loaded solver cache with 32 entries from data/solver_cache/gate32_supervised
+Oracle: 28 compiled, 4 no/low-quality cache, 0 compile failures
+Phase 1: no reference — using full bridge velocity as target
+EVAL {"step": 0, "n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.9999986886978149, "cosine_p10": 0.04382339119911194, "cosine_p25": 0.21729150414466858, "cosine_median": 0.6190667152404785, "cosine_p75": 0.8995848894119263, "cosine_max": 0.9999999403953552, "cosine_mean": 0.5271076788859708, "frac_above_0.3": 0.7142857142857143, "frac_above_0.5": 0.6428571428571429, "projection_ceiling_mean": 0.8405125364661217, "raw_projection_ceiling_mean": 0.7937443320240293, "orthonormal_ceiling_delta_mean": 0.04676820444209235, "orthonormal_effective_rank_mean": 3.4794307819434573, "raw_effective_rank_mean": 1.9461382499762945, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.057935605091708045}
+{"step": 1, "phase": "phase1", "elapsed_seconds": 88.62311008013785, "usable_task_count": 4, "coefficient_norm": 5.406573176383972, "inactive_loss": 0.0018270389555254951, "loss": 0.30250388383865356, "oracle_mode_count": 3.75, "oracle_r2": 1.0, "query_cosine": 0.29316140711307526, "query_loss": 0.3024125397205353, "t": 0.08939877620361852}
+{"step": 5, "phase": "phase1", "elapsed_seconds": 131.57115032710135, "usable_task_count": 4, "coefficient_norm": 6.54042661190033, "inactive_loss": 0.0016423773195128888, "loss": 0.2364579737186432, "oracle_mode_count": 3.75, "oracle_r2": 1.0, "query_cosine": 0.4901706129312515, "query_loss": 0.2363758496940136, "t": 0.5084337168883383}
+{"step": 10, "phase": "phase1", "elapsed_seconds": 183.59116102941334, "usable_task_count": 4, "coefficient_norm": 5.904068112373352, "inactive_loss": 0.0017094500799430673, "loss": 0.08609724324196577, "oracle_mode_count": 1.75, "oracle_r2": 1.0, "query_cosine": 0.7964346334338188, "query_loss": 0.08601177111268044, "t": 0.18687676500040487}
+{"step": 15, "phase": "phase1", "elapsed_seconds": 239.5452363193035, "usable_task_count": 4, "coefficient_norm": 5.586353302001953, "inactive_loss": 0.0020919881062582135, "loss": 0.269534045830369, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.42217853106558323, "query_loss": 0.2694294434040785, "t": 0.02272348655167759}
+{"step": 20, "phase": "phase1", "elapsed_seconds": 293.7050410825759, "usable_task_count": 4, "coefficient_norm": 5.837554693222046, "inactive_loss": 0.0008154985516739563, "loss": 0.17355249263346195, "oracle_mode_count": 2.25, "oracle_r2": 1.0, "query_cosine": 0.6099309548735619, "query_loss": 0.1735117193311453, "t": 0.06620290685365442}
+{"step": 25, "phase": "phase1", "elapsed_seconds": 346.7686704453081, "usable_task_count": 4, "coefficient_norm": 6.480316877365112, "inactive_loss": 0.0021387513261288404, "loss": 0.20610412023961544, "oracle_mode_count": 3.0, "oracle_r2": 1.0, "query_cosine": 0.6247074827551842, "query_loss": 0.20599718019366264, "t": 0.10081155238322764}
+{"step": 30, "phase": "phase1", "elapsed_seconds": 401.22332136239856, "usable_task_count": 4, "coefficient_norm": 5.990470886230469, "inactive_loss": 0.0013016137381782812, "loss": 0.18415049510076642, "oracle_mode_count": 3.25, "oracle_r2": 1.0, "query_cosine": 0.5801320225000381, "query_loss": 0.18408541660755873, "t": 0.14595596655278487}
+EVAL {"step": 30, "n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.49999916553497314, "cosine_p10": -0.02422359585762024, "cosine_p25": 0.31934645771980286, "cosine_median": 0.6068636178970337, "cosine_p75": 0.8722759485244751, "cosine_max": 1.0, "cosine_mean": 0.5315325168360557, "frac_above_0.3": 0.75, "frac_above_0.5": 0.6428571428571429, "projection_ceiling_mean": 0.8569812285048621, "raw_projection_ceiling_mean": 0.8016176904950824, "orthonormal_ceiling_delta_mean": 0.05536353800977979, "orthonormal_effective_rank_mean": 3.514665420566286, "raw_effective_rank_mean": 2.0022823427404677, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.04146691305296762}
+{"step": 35, "phase": "phase1", "elapsed_seconds": 534.1463258126751, "usable_task_count": 4, "coefficient_norm": 6.548626661300659, "inactive_loss": 0.0012250584550201893, "loss": 0.19123034179210663, "oracle_mode_count": 3.0, "oracle_r2": 1.0, "query_cosine": 0.5660706013441086, "query_loss": 0.19116909056901932, "t": 0.2056727707355009}
+{"step": 40, "phase": "phase1", "elapsed_seconds": 591.2941346280277, "usable_task_count": 4, "coefficient_norm": 4.683968424797058, "inactive_loss": 0.0006888262287248071, "loss": 0.2283658770902548, "oracle_mode_count": 3.25, "oracle_r2": 1.0, "query_cosine": 0.4733933210372925, "query_loss": 0.22833144050673582, "t": 0.025161698015543653}
+{"step": 45, "phase": "phase1", "elapsed_seconds": 647.9554489450529, "usable_task_count": 4, "coefficient_norm": 5.709031581878662, "inactive_loss": 0.0007221537089208141, "loss": 0.24358268547803164, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.5180801916867495, "query_loss": 0.24354657717049122, "t": 0.36937306826428584}
+{"step": 50, "phase": "phase1", "elapsed_seconds": 701.11297896225, "usable_task_count": 4, "coefficient_norm": 5.82975435256958, "inactive_loss": 0.0007034739801383876, "loss": 0.1757895804475993, "oracle_mode_count": 2.25, "oracle_r2": 1.0, "query_cosine": 0.6592756658792496, "query_loss": 0.1757544034626335, "t": 0.18094868582425644}
+{"step": 55, "phase": "phase1", "elapsed_seconds": 756.8501931233332, "usable_task_count": 4, "coefficient_norm": 5.745722055435181, "inactive_loss": 0.001668068376602605, "loss": 0.28377012349665165, "oracle_mode_count": 3.75, "oracle_r2": 1.0, "query_cosine": 0.34708891436457634, "query_loss": 0.28368672356009483, "t": 0.37047351428211933}
+{"step": 60, "phase": "phase1", "elapsed_seconds": 813.555425898172, "usable_task_count": 4, "coefficient_norm": 5.854226231575012, "inactive_loss": 0.001041444615111954, "loss": 0.10248445253819227, "oracle_mode_count": 2.25, "oracle_r2": 1.0, "query_cosine": 0.8143504858016968, "query_loss": 0.10243238369002938, "t": 0.39691512333388135}
+EVAL {"step": 60, "n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.9999986886978149, "cosine_p10": 0.057657480239868164, "cosine_p25": 0.2698425054550171, "cosine_median": 0.668994665145874, "cosine_p75": 0.8718702793121338, "cosine_max": 1.0, "cosine_mean": 0.52329246327281, "frac_above_0.3": 0.7142857142857143, "frac_above_0.5": 0.6071428571428571, "projection_ceiling_mean": 0.8522983235972268, "raw_projection_ceiling_mean": 0.7946598114711898, "orthonormal_ceiling_delta_mean": 0.05763851212603705, "orthonormal_effective_rank_mean": 3.399951172726495, "raw_effective_rank_mean": 1.9075915174824851, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.0461498179606029}
+{"step": 65, "phase": "phase1", "elapsed_seconds": 947.5283891409636, "usable_task_count": 4, "coefficient_norm": 6.55500590801239, "inactive_loss": 0.002053338394034654, "loss": 0.3467958392575383, "oracle_mode_count": 2.75, "oracle_r2": 1.0, "query_cosine": 0.3237063065171242, "query_loss": 0.34669316792860627, "t": 0.030548009791958722}
+{"step": 70, "phase": "phase1", "elapsed_seconds": 1006.3965748650953, "usable_task_count": 4, "coefficient_norm": 5.319817900657654, "inactive_loss": 0.0010922008659690619, "loss": 0.21298100799322128, "oracle_mode_count": 4.0, "oracle_r2": 1.0, "query_cosine": 0.6095357909798622, "query_loss": 0.21292639896273613, "t": 0.20733090414965744}
+{"step": 75, "phase": "phase1", "elapsed_seconds": 1060.4934822460636, "usable_task_count": 4, "coefficient_norm": 4.925592422485352, "inactive_loss": 0.0005114228624734647, "loss": 0.13864719844423234, "oracle_mode_count": 2.75, "oracle_r2": 1.0, "query_cosine": 0.7312116995453835, "query_loss": 0.138621631776914, "t": 0.6137003641465022}
+{"step": 80, "phase": "phase1", "elapsed_seconds": 1112.7292830031365, "usable_task_count": 4, "coefficient_norm": 5.177818834781647, "inactive_loss": 0.0014465914136962965, "loss": 0.2255406193435192, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.4639773368835449, "query_loss": 0.22546829003840685, "t": 0.5716213841296864}
+{"step": 85, "phase": "phase1", "elapsed_seconds": 1165.1375382067636, "usable_task_count": 4, "coefficient_norm": 5.669012546539307, "inactive_loss": 0.0019388152577448636, "loss": 0.294220931828022, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.29710033535957336, "query_loss": 0.29412398487329483, "t": 0.4250994793225618}
+{"step": 90, "phase": "phase1", "elapsed_seconds": 1217.471287669614, "usable_task_count": 4, "coefficient_norm": 5.85023820400238, "inactive_loss": 0.0013608018271042965, "loss": 0.35439687222242355, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.2759978622198105, "query_loss": 0.35432882979512215, "t": 0.0802247749011078}
+EVAL {"step": 90, "n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.49999919533729553, "cosine_p10": 0.017754077911376953, "cosine_p25": 0.43320608139038086, "cosine_median": 0.6418466567993164, "cosine_p75": 0.8748694658279419, "cosine_max": 1.0, "cosine_mean": 0.5537928324192762, "frac_above_0.3": 0.7857142857142857, "frac_above_0.5": 0.6428571428571429, "projection_ceiling_mean": 0.8706156249557223, "raw_projection_ceiling_mean": 0.8019034484667438, "orthonormal_ceiling_delta_mean": 0.06871217648897852, "orthonormal_effective_rank_mean": 3.523803229842867, "raw_effective_rank_mean": 1.9776238373347692, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.027832516602107456}
+{"step": 95, "phase": "phase1", "elapsed_seconds": 1346.6553324870765, "usable_task_count": 4, "coefficient_norm": 5.655462026596069, "inactive_loss": 0.0007843009807402268, "loss": 0.1606296580284834, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.7366534620523453, "query_loss": 0.1605904409661889, "t": 0.19927064965045235}
+{"step": 100, "phase": "phase1", "elapsed_seconds": 1401.1892973966897, "usable_task_count": 4, "coefficient_norm": 6.280224084854126, "inactive_loss": 0.003258395183365792, "loss": 0.24920983985066414, "oracle_mode_count": 3.0, "oracle_r2": 1.0, "query_cosine": 0.45290978252887726, "query_loss": 0.2490469217300415, "t": 0.14174704514139466}
+{"step": 105, "phase": "phase1", "elapsed_seconds": 1456.5512004550546, "usable_task_count": 4, "coefficient_norm": 5.70821225643158, "inactive_loss": 0.0011341425761202117, "loss": 0.2861492019146681, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.3810020051896572, "query_loss": 0.28609249740839005, "t": 0.23182036069429968}
+{"step": 110, "phase": "phase1", "elapsed_seconds": 1513.0332672074437, "usable_task_count": 4, "coefficient_norm": 6.172822654247284, "inactive_loss": 0.0009723995462992994, "loss": 0.3954087272286415, "oracle_mode_count": 2.75, "oracle_r2": 1.0, "query_cosine": 0.22152965515851974, "query_loss": 0.395360104739666, "t": 0.2634524834839835}
+{"step": 115, "phase": "phase1", "elapsed_seconds": 1565.935959734954, "usable_task_count": 4, "coefficient_norm": 6.179531216621399, "inactive_loss": 0.002024920075200498, "loss": 0.14193227607756853, "oracle_mode_count": 2.5, "oracle_r2": 1.0, "query_cosine": 0.6667611822485924, "query_loss": 0.1418310310691595, "t": 0.12763617676434966}
+{"step": 120, "phase": "phase1", "elapsed_seconds": 1620.0862702494487, "usable_task_count": 4, "coefficient_norm": 5.682299971580505, "inactive_loss": 0.001749638180626789, "loss": 0.17951316479593515, "oracle_mode_count": 3.0, "oracle_r2": 1.0, "query_cosine": 0.5599638074636459, "query_loss": 0.17942568054422736, "t": 0.14720191240267305}
+EVAL {"step": 120, "n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.49999910593032837, "cosine_p10": 0.06388970464468002, "cosine_p25": 0.3676706552505493, "cosine_median": 0.6407418847084045, "cosine_p75": 0.8776923418045044, "cosine_max": 0.9999999403953552, "cosine_mean": 0.5448170937597752, "frac_above_0.3": 0.75, "frac_above_0.5": 0.6428571428571429, "projection_ceiling_mean": 0.8491540146725518, "raw_projection_ceiling_mean": 0.8024677581020764, "orthonormal_ceiling_delta_mean": 0.04668625657047544, "orthonormal_effective_rank_mean": 3.5685703328677585, "raw_effective_rank_mean": 1.9958412774971552, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.049294126885277886}
+{"step": 125, "phase": "phase1", "elapsed_seconds": 1753.2722369283438, "usable_task_count": 4, "coefficient_norm": 5.897711396217346, "inactive_loss": 0.0009571761183906361, "loss": 0.30297988280653954, "oracle_mode_count": 2.75, "oracle_r2": 1.0, "query_cosine": 0.19041728973388672, "query_loss": 0.3029320277273655, "t": 0.6667064037343735}
+{"step": 130, "phase": "phase1", "elapsed_seconds": 1805.9912841711193, "usable_task_count": 4, "coefficient_norm": 5.665361821651459, "inactive_loss": 0.001931003891513683, "loss": 0.25843400321900845, "oracle_mode_count": 3.75, "oracle_r2": 1.0, "query_cosine": 0.4056612700223923, "query_loss": 0.25833745673298836, "t": 0.43836012193968754}
+{"step": 135, "phase": "phase1", "elapsed_seconds": 1859.2110676998273, "usable_task_count": 4, "coefficient_norm": 5.142563343048096, "inactive_loss": 0.0011682408658089116, "loss": 0.2362404242157936, "oracle_mode_count": 4.0, "oracle_r2": 1.0, "query_cosine": 0.4778812602162361, "query_loss": 0.23618201538920403, "t": 0.47010580686413195}
+{"step": 140, "phase": "phase1", "elapsed_seconds": 1911.0663432432339, "usable_task_count": 4, "coefficient_norm": 6.777805924415588, "inactive_loss": 0.003002988603839185, "loss": 0.2831746991723776, "oracle_mode_count": 3.0, "oracle_r2": 1.0, "query_cosine": 0.4586114212870598, "query_loss": 0.28302454948425293, "t": 0.09158011134002979}
+{"step": 145, "phase": "phase1", "elapsed_seconds": 1961.8246382847428, "usable_task_count": 4, "coefficient_norm": 5.549252867698669, "inactive_loss": 0.0011736414439837972, "loss": 0.31956762447953224, "oracle_mode_count": 3.0, "oracle_r2": 1.0, "query_cosine": 0.3734004246070981, "query_loss": 0.3195089418441057, "t": 0.4839276593912765}
+{"step": 150, "phase": "phase1", "elapsed_seconds": 2013.325351874344, "usable_task_count": 4, "coefficient_norm": 5.96850311756134, "inactive_loss": 0.001859726064139977, "loss": 0.33903563022613525, "oracle_mode_count": 3.5, "oracle_r2": 1.0, "query_cosine": 0.1815447174012661, "query_loss": 0.33894264698028564, "t": 0.2445841197559915}
+EVAL {"step": 150, "n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.9999986886978149, "cosine_p10": -0.0179196298122406, "cosine_p25": 0.36001649498939514, "cosine_median": 0.6356577277183533, "cosine_p75": 0.8689016103744507, "cosine_max": 1.0, "cosine_mean": 0.5229486924196992, "frac_above_0.3": 0.75, "frac_above_0.5": 0.6428571428571429, "projection_ceiling_mean": 0.8552892527409962, "raw_projection_ceiling_mean": 0.8007663083927972, "orthonormal_ceiling_delta_mean": 0.05452294434819903, "orthonormal_effective_rank_mean": 3.5587329992226193, "raw_effective_rank_mean": 1.9134217670985632, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.043158888816833496}
+EARLY_STOP eval_patience=3 best_median=0.668995
+EVAL_FINAL {"n": 28, "basis_span_kind": "route_chord", "cosine_min": -0.9999986886978149, "cosine_p10": 0.057657480239868164, "cosine_p25": 0.2698425054550171, "cosine_median": 0.668994665145874, "cosine_p75": 0.8718702793121338, "cosine_max": 1.0, "cosine_mean": 0.52329246327281, "frac_above_0.3": 0.7142857142857143, "frac_above_0.5": 0.6071428571428571, "projection_ceiling_mean": 0.8522983235972268, "raw_projection_ceiling_mean": 0.7946598114711898, "orthonormal_ceiling_delta_mean": 0.05763851212603705, "orthonormal_effective_rank_mean": 3.399951172726495, "raw_effective_rank_mean": 1.9075915174824851, "semantic_span_ceiling_mean": 0.8984481415578297, "semantic_span_effective_rank_mean": 2.4863002385411943, "learned_to_semantic_ceiling_gap_mean": 0.0461498179606029}
+{
+  "status": "complete",
+  "phase": "phase1",
+  "reaction_mode": "route_consequence_basis",
+  "oracle_support": 28,
+  "oracle_support_rate": 0.875,
+  "steps": 180,
+  "training_seconds": 2159.333662220277,
+  "last": {
+    "step": 150,
+    "phase": "phase1",
+    "elapsed_seconds": 2013.325351874344,
+    "usable_task_count": 4,
+    "coefficient_norm": 5.96850311756134,
+    "inactive_loss": 0.001859726064139977,
+    "loss": 0.33903563022613525,
+    "oracle_mode_count": 3.5,
+    "oracle_r2": 1.0,
+    "query_cosine": 0.1815447174012661,
+    "query_loss": 0.33894264698028564,
+    "t": 0.2445841197559915
+  },
+  "per_task_cosine": {
+    "n": 28,
+    "basis_span_kind": "route_chord",
+    "cosine_min": -0.9999986886978149,
+    "cosine_p10": 0.057657480239868164,
+    "cosine_p25": 0.2698425054550171,
+    "cosine_median": 0.668994665145874,
+    "cosine_p75": 0.8718702793121338,
+    "cosine_max": 1.0,
+    "cosine_mean": 0.52329246327281,
+    "frac_above_0.3": 0.7142857142857143,
+    "frac_above_0.5": 0.6071428571428571,
+    "projection_ceiling_mean": 0.8522983235972268,
+    "raw_projection_ceiling_mean": 0.7946598114711898,
+    "orthonormal_ceiling_delta_mean": 0.05763851212603705,
+    "orthonormal_effective_rank_mean": 3.399951172726495,
+    "raw_effective_rank_mean": 1.9075915174824851,
+    "semantic_span_ceiling_mean": 0.8984481415578297,
+    "semantic_span_effective_rank_mean": 2.4863002385411943,
+    "learned_to_semantic_ceiling_gap_mean": 0.0461498179606029
+  },
+  "eval_trend": [
+    {
+      "step": 0,
+      "n": 28,
+      "basis_span_kind": "route_chord",
+      "cosine_min": -0.9999986886978149,
+      "cosine_p10": 0.04382339119911194,
+      "cosine_p25": 0.21729150414466858,
+      "cosine_median": 0.6190667152404785,
+      "cosine_p75": 0.8995848894119263,
+      "cosine_max": 0.9999999403953552,
+      "cosine_mean": 0.5271076788859708,
+      "frac_above_0.3": 0.7142857142857143,
+      "frac_above_0.5": 0.6428571428571429,
+      "projection_ceiling_mean": 0.8405125364661217,
+      "raw_projection_ceiling_mean": 0.7937443320240293,
+      "orthonormal_ceiling_delta_mean": 0.04676820444209235,
+      "orthonormal_effective_rank_mean": 3.4794307819434573,
+      "raw_effective_rank_mean": 1.9461382499762945,
+      "semantic_span_ceiling_mean": 0.8984481415578297,
+      "semantic_span_effective_rank_mean": 2.4863002385411943,
+      "learned_to_semantic_ceiling_gap_mean": 0.057935605091708045
+    },
+    {
+      "step": 30,
+      "n": 28,
+      "basis_span_kind": "route_chord",
+      "cosine_min": -0.49999916553497314,
+      "cosine_p10": -0.02422359585762024,
+      "cosine_p25": 0.31934645771980286,
+      "cosine_median": 0.6068636178970337,
+      "cosine_p75": 0.8722759485244751,
+      "cosine_max": 1.0,
+      "cosine_mean": 0.5315325168360557,
+      "frac_above_0.3": 0.75,
+      "frac_above_0.5": 0.6428571428571429,
+      "projection_ceiling_mean": 0.8569812285048621,
+      "raw_projection_ceiling_mean": 0.8016176904950824,
+      "orthonormal_ceiling_delta_mean": 0.05536353800977979,
+      "orthonormal_effective_rank_mean": 3.514665420566286,
+      "raw_effective_rank_mean": 2.0022823427404677,
+      "semantic_span_ceiling_mean": 0.8984481415578297,
+      "semantic_span_effective_rank_mean": 2.4863002385411943,
+      "learned_to_semantic_ceiling_gap_mean": 0.04146691305296762
+    },
+    {
+      "step": 60,
+      "n": 28,
+      "basis_span_kind": "route_chord",
+      "cosine_min": -0.9999986886978149,
+      "cosine_p10": 0.057657480239868164,
+      "cosine_p25": 0.2698425054550171,
+      "cosine_median": 0.668994665145874,
+      "cosine_p75": 0.8718702793121338,
+      "cosine_max": 1.0,
+      "cosine_mean": 0.52329246327281,
+      "frac_above_0.3": 0.7142857142857143,
+      "frac_above_0.5": 0.6071428571428571,
+      "projection_ceiling_mean": 0.8522983235972268,
+      "raw_projection_ceiling_mean": 0.7946598114711898,
+      "orthonormal_ceiling_delta_mean": 0.05763851212603705,
+      "orthonormal_effective_rank_mean": 3.399951172726495,
+      "raw_effective_rank_mean": 1.9075915174824851,
+      "semantic_span_ceiling_mean": 0.8984481415578297,
+      "semantic_span_effective_rank_mean": 2.4863002385411943,
+      "learned_to_semantic_ceiling_gap_mean": 0.0461498179606029
+    },
+    {
+      "step": 90,
+      "n": 28,
+      "basis_span_kind": "route_chord",
+      "cosine_min": -0.49999919533729553,
+      "cosine_p10": 0.017754077911376953,
+      "cosine_p25": 0.43320608139038086,
+      "cosine_median": 0.6418466567993164,
+      "cosine_p75": 0.8748694658279419,
+      "cosine_max": 1.0,
+      "cosine_mean": 0.5537928324192762,
+      "frac_above_0.3": 0.7857142857142857,
+      "frac_above_0.5": 0.6428571428571429,
+      "projection_ceiling_mean": 0.8706156249557223,
+      "raw_projection_ceiling_mean": 0.8019034484667438,
+      "orthonormal_ceiling_delta_mean": 0.06871217648897852,
+      "orthonormal_effective_rank_mean": 3.523803229842867,
+      "raw_effective_rank_mean": 1.9776238373347692,
+      "semantic_span_ceiling_mean": 0.8984481415578297,
+      "semantic_span_effective_rank_mean": 2.4863002385411943,
+      "learned_to_semantic_ceiling_gap_mean": 0.027832516602107456
+    },
+    {
+      "step": 120,
+      "n": 28,
+      "basis_span_kind": "route_chord",
+      "cosine_min": -0.49999910593032837,
+      "cosine_p10": 0.06388970464468002,
+      "cosine_p25": 0.3676706552505493,
+      "cosine_median": 0.6407418847084045,
+      "cosine_p75": 0.8776923418045044,
+      "cosine_max": 0.9999999403953552,
+      "cosine_mean": 0.5448170937597752,
+      "frac_above_0.3": 0.75,
+      "frac_above_0.5": 0.6428571428571429,
+      "projection_ceiling_mean": 0.8491540146725518,
+      "raw_projection_ceiling_mean": 0.8024677581020764,
+      "orthonormal_ceiling_delta_mean": 0.04668625657047544,
+      "orthonormal_effective_rank_mean": 3.5685703328677585,
+      "raw_effective_rank_mean": 1.9958412774971552,
+      "semantic_span_ceiling_mean": 0.8984481415578297,
+      "semantic_span_effective_rank_mean": 2.4863002385411943,
+      "learned_to_semantic_ceiling_gap_mean": 0.049294126885277886
+    },
+    {
+      "step": 150,
+      "n": 28,
+      "basis_span_kind": "route_chord",
+      "cosine_min": -0.9999986886978149,
+      "cosine_p10": -0.0179196298122406,
+      "cosine_p25": 0.36001649498939514,
+      "cosine_median": 0.6356577277183533,
+      "cosine_p75": 0.8689016103744507,
+      "cosine_max": 1.0,
+      "cosine_mean": 0.5229486924196992,
+      "frac_above_0.3": 0.75,
+      "frac_above_0.5": 0.6428571428571429,
+      "projection_ceiling_mean": 0.8552892527409962,
+      "raw_projection_ceiling_mean": 0.8007663083927972,
+      "orthonormal_ceiling_delta_mean": 0.05452294434819903,
+      "orthonormal_effective_rank_mean": 3.5587329992226193,
+      "raw_effective_rank_mean": 1.9134217670985632,
+      "semantic_span_ceiling_mean": 0.8984481415578297,
+      "semantic_span_effective_rank_mean": 2.4863002385411943,
+      "learned_to_semantic_ceiling_gap_mean": 0.043158888816833496
+    }
+  ],
+  "stopped_early": true,
+  "best_eval_median": 0.668994665145874,
+  "checkpoint": "results/graph_flow/mainline/solver_reaction/solver_phase1_route_basis_gate32/mainline.pt"
+}

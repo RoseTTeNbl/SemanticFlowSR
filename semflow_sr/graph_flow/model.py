@@ -20,9 +20,11 @@ class GraphVelocityConfig:
     message_layers: int = 2
     max_layers: int = 8
     reachability_gate: bool = False
+    reachability_feature: bool = False
     mobility_min: float = 0.25
     mobility_max: float = 1.0
     reachability_floor: float = 0.1
+    semantic_probability_threshold: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -147,8 +149,8 @@ class GraphVelocity(nn.Module):
         self.op_embedding = nn.Embedding(N_OPS + 2, h)
         self.node_fuse = nn.Sequential(nn.Linear(5 * h, h), nn.SiLU(), nn.Linear(h, h))
         # Six structural/probability features plus six local counterfactual
-        # semantic features.
-        self.edge_meta_dim = 12
+        # semantic features, optionally augmented by exact soft ancestry.
+        self.edge_meta_dim = 12 + (2 if bool(self.cfg.reachability_feature) else 0)
         self.message = nn.ModuleList([
             nn.Sequential(nn.Linear(3 * h + self.edge_meta_dim, h), nn.SiLU(), nn.Linear(h, h), nn.SiLU())
             for _ in range(int(self.cfg.message_layers))
@@ -218,7 +220,12 @@ class GraphVelocity(nn.Module):
         row_gate = None
         if bool(self.cfg.reachability_gate):
             _, reachability = soft_reachability(batch, edge_prob)
-            row_gate = reachability
+            # A hard reachability mask is self-defeating at the diffuse source:
+            # rows needed by a future deep route can initially have tiny mass.
+            # Keep a positive mobility floor so the conditional field can open
+            # those routes, while suppressing drift in unsupported branches.
+            floor = float(self.cfg.reachability_floor)
+            row_gate = floor + (1.0 - floor) * reachability
         return project_sphere_tangent(batch, sphere, score, row_gate=row_gate)
 
     def encode_task_context(self, context: GraphTaskContext) -> GraphTaskContext:
@@ -275,7 +282,10 @@ class GraphVelocity(nn.Module):
         t: float | torch.Tensor,
     ):
         edge_prob = segment_normalize(sphere.square(), batch.edge_row, batch.num_rows)
-        soft = execute_soft_graph(batch, edge_prob, context.probe_x, context.variable_mask)
+        soft = execute_soft_graph(
+            batch, edge_prob, context.probe_x, context.variable_mask,
+            probability_threshold=float(self.cfg.semantic_probability_threshold),
+        )
         y = context.probe_y.to(edge_prob.device, edge_prob.dtype)
         if context.task_token is None or context.variable_token is None:
             raise RuntimeError("task context must be encoded before graph execution")
@@ -494,7 +504,14 @@ class GraphVelocity(nn.Module):
             torch.log1p(delta_feature),
             finite,
         ], dim=1)
-        return torch.cat([structural, semantic], dim=1)
+        parts = [structural, semantic]
+        if bool(self.cfg.reachability_feature):
+            node_reach, row_reach = soft_reachability(batch, edge_prob)
+            parts.append(torch.stack([
+                row_reach[batch.edge_row],
+                node_reach[batch.edge_src],
+            ], dim=1))
+        return torch.cat(parts, dim=1)
 
     def _candidate_edge_curves(self, batch: GraphBatch, soft) -> torch.Tensor:
         """Low-cost semantic output if each candidate edge were selected."""

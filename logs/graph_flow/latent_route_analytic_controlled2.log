@@ -1,0 +1,56 @@
+{"task": "symbolicgpt_subset/train/task_000000", "reference_best": -0.03494250774383545, "latent_best": 0.10087156295776367, "adapted_best": 0.10087156295776367, "support_best": -1.0, "gp": null}
+{"task": "symbolicgpt_subset/train/task_000001", "reference_best": -0.009249687194824219, "latent_best": -0.009249687194824219, "adapted_best": -0.009249687194824219, "support_best": -1.0, "gp": null}
+{
+  "status": "complete",
+  "algorithm": "latent_pushforward_e2e_gate",
+  "task_count": 2,
+  "reference": {
+    "task_count": 2,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": -0.022096097469329834,
+    "median_r2_mean": -0.5269309878349304,
+    "mean_r2": -0.31183135509490967,
+    "valid_rate": 0.75,
+    "constant_rate": 0.25
+  },
+  "latent": {
+    "task_count": 2,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": 0.04581093788146973,
+    "median_r2_mean": -0.5398359298706055,
+    "mean_r2": -0.37913961708545685,
+    "valid_rate": 0.625,
+    "constant_rate": 0.375
+  },
+  "adapted": {
+    "task_count": 2,
+    "task_success_rate": 0.0,
+    "population_success": 0.0,
+    "best_r2_mean": 0.04581093788146973,
+    "median_r2_mean": -0.5398359298706055,
+    "mean_r2": -0.37913961708545685,
+    "valid_rate": 0.625,
+    "constant_rate": 0.375
+  },
+  "controlled": {
+    "task_count": 2,
+    "route_mass_before": 2.3439206400799328e-07,
+    "route_mass_after": 1.405228996498309e-07,
+    "complete_hit_before": 0.0,
+    "complete_hit_after": 0.0,
+    "flow_task_success_rate": 0.0
+  },
+  "gp_assisted": {
+    "task_count": 0,
+    "gp_only_task_success_rate": 0.0,
+    "flow_only_task_success_rate": 0.0,
+    "flow_only_population_success": 0.0,
+    "route_mass_before": 0.0,
+    "route_mass_after": 0.0
+  },
+  "gtfree_support_task_rate": 0.0,
+  "seconds": 39.50171438604593,
+  "gt_inference": true
+}

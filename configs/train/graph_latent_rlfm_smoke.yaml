@@ -1,0 +1,84 @@
+seed: 20260719
+run_tag: smoke4x1
+results_root: results/graph_flow/baselines/latent_rlfm
+cache_root: data/cache/graph_flow
+cache_tag: gt_depthbalanced_conditional_native5_v1
+
+runtime:
+  device: cpu
+  torch_num_threads: 2
+
+data:
+  root: data/generated/symbolicgpt_depthbalanced_2000_200_200
+  train_count: 2000
+  val_count: 200
+  test_count: 200
+  train_limit: 4
+  test_limit: 1
+  num_vars_min: 1
+  num_vars_max: 5
+  num_points: 100
+  max_depth: 4
+  depth_balanced: true
+  seed: 20260718
+
+graph:
+  num_layers: 5
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+
+reference:
+  candidate_count: 32
+  candidate_sampler: structured
+  shared_bank_size: 32
+  shared_bank_seed: 20260718
+  gt_family_size: 8
+  gt_min_fitted_r2: 0.999
+
+latent_rlfm:
+  functional_anchor:
+    probe_count: 8
+    feature_dim: 8
+    affine_invariant: true
+    sign_invariant: true
+    rff_seed: 1729
+  bank:
+    include_train_bootstrap: true
+    always_include_cache_candidates: true
+    solver_caches: []
+    minimum_modes: 2
+    maximum_modes: 8
+    maximum_solver_modes: 4
+    minimum_solver_r2: -1.0
+  model:
+    hidden: 24
+    depth: 2
+  train:
+    steps: 2
+    task_batch_size: 2
+    samples_per_task: 2
+    target_beta: 0.75
+    lr: 0.001
+    weight_decay: 0.0
+    grad_clip: 1.0
+    log_every: 1
+  eval:
+    split: test
+    task_limit: 1
+    particles: 2
+    ode_steps: 2
+    coefficient_steps: 2
+    success_r2: 0.95
+    solver_caches: []
+    bank:
+      always_include_cache_candidates: true
+      minimum_modes: 2
+      maximum_modes: 8
+    adaptation:
+      enabled: true
+      steps: 1
+      pairs: 4
+      beta: 2.0
+      lr: 0.01
+      l2: 0.001
+      minimum_reward_std: 0.0
+      accept_margin: 0.0

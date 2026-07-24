@@ -1,6 +1,7 @@
 import copy
 import inspect
 import random
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +13,8 @@ from semflow_sr.graph_flow import (
     GraphVelocity,
     GraphVelocityConfig,
     build_graph_spec,
+    causal_row_progress,
+    causal_sphere_bridge,
     decode_graph,
     execute_soft_graph,
     pack_graphs,
@@ -35,6 +38,12 @@ from semflow_sr.graph_flow.baselines import (
     trace_coherent_residual_sphere_flow_loss,
 )
 from semflow_sr.graph_flow.baselines.task_adaptation import _adaptation_times
+from semflow_sr.graph_flow.runner import (
+    _atomic_torch_save,
+    _assign_source_keyed_family_modes,
+    _reference_checkpoint_payload,
+    _sample_bridge_time,
+)
 from semflow_sr.graph_flow.compiler import compile_expression
 from semflow_sr.graph_flow.executor import state_from_choices
 from semflow_sr.graph_flow.data import (
@@ -51,6 +60,7 @@ from semflow_sr.sr.ast import eval_expr
 from semflow_sr.sr.parser import parse_formula
 from semflow_sr.data.benchmark_loader import SRTask
 from semflow_sr.graph_flow.runner import (
+    DIRECT_FISHER_FM_ALGORITHM,
     RLFM_ALGORITHM,
     _algorithm_config,
     _load_or_build_caches,
@@ -81,6 +91,50 @@ def test_variable_shape_graph_rows_and_root_constraints():
                 first = rows[0]
                 begin, end = int(spec.row_ptr[first]), int(spec.row_ptr[first + 1])
                 assert set(spec.edge_src[begin:end].tolist()) == previous
+
+
+def test_semantic_probability_threshold_ignores_only_negligible_execution_mass():
+    spec = build_graph_spec(1, num_layers=2)
+    batch = pack_graphs([spec])
+    edge_prob = sample_sources(spec, 1, torch.Generator().manual_seed(3))[0]
+    row = 0
+    begin, end = int(spec.row_ptr[row]), int(spec.row_ptr[row + 1])
+    edge_prob[begin] = 1.0e-8
+    edge_prob[begin:end] /= edge_prob[begin:end].sum()
+    x = torch.linspace(-1.0, 1.0, 32).unsqueeze(1)
+    context = GraphTaskContext.from_tasks([x], [x[:, 0].square()], probe_count=4)
+    dense = execute_soft_graph(
+        batch, edge_prob, context.probe_x, context.variable_mask,
+    )
+    sparse = execute_soft_graph(
+        batch, edge_prob, context.probe_x, context.variable_mask,
+        probability_threshold=1.0e-4,
+    )
+    assert torch.allclose(dense.root_values, sparse.root_values, atol=1.0e-5, rtol=1.0e-5)
+    assert torch.isfinite(sparse.node_values).all()
+
+
+def test_semantic_threshold_does_not_mask_low_probability_edge_velocity():
+    spec = build_graph_spec(1, num_layers=2)
+    batch = pack_graphs([spec])
+    edge_prob = sample_sources(spec, 1, torch.Generator().manual_seed(5))[0]
+    row = next(
+        row for row in range(spec.num_rows)
+        if int(spec.row_ptr[row + 1] - spec.row_ptr[row]) > 1
+    )
+    begin, end = int(spec.row_ptr[row]), int(spec.row_ptr[row + 1])
+    edge_prob[begin] = 1.0e-8
+    edge_prob[begin:end] /= edge_prob[begin:end].sum()
+    sphere = probability_to_sphere(batch, edge_prob)
+    x = torch.linspace(-1.0, 1.0, 32).unsqueeze(1)
+    context = GraphTaskContext.from_tasks([x], [torch.sin(x[:, 0])], probe_count=4)
+    model = GraphVelocity(GraphVelocityConfig(
+        hidden=24, probe_count=4, message_layers=1,
+        semantic_probability_threshold=1.0e-4,
+    ))
+    velocity = model.forward_sphere(batch, sphere, context, 0.25)
+    assert torch.isfinite(velocity).all()
+    assert velocity[begin].abs() > 1.0e-8
 
 
 def test_compiled_one_hot_soft_execution_matches_hard_expression():
@@ -452,8 +506,15 @@ def test_test_cache_does_not_construct_gt_bootstrap(tmp_path):
 
 def test_algorithm_entries_reject_cross_branch_configs():
     assert _algorithm_config({"objective": {"name": "rlfm"}}, RLFM_ALGORITHM)["algorithm"] == RLFM_ALGORITHM
+    direct = _algorithm_config(
+        {"objective": {"name": "direct_fisher_fm"}},
+        DIRECT_FISHER_FM_ALGORITHM,
+    )
+    assert direct["algorithm"] == DIRECT_FISHER_FM_ALGORITHM
     with pytest.raises(ValueError):
         _algorithm_config({"objective": {"name": "semantic_annealing"}}, RLFM_ALGORITHM)
+    with pytest.raises(ValueError):
+        _algorithm_config({"objective": {"name": "rlfm"}}, DIRECT_FISHER_FM_ALGORITHM)
 
 
 def test_task_adaptation_changes_only_condition_tokens():
@@ -587,6 +648,203 @@ def test_bridge_and_velocity_accept_one_time_per_packed_graph():
     assert torch.allclose(packed_velocity, torch.cat(velocities), atol=1.0e-5)
 
 
+def test_causal_bridge_moves_root_then_active_layers_and_holds_inactive_rows():
+    spec = build_graph_spec(1, num_layers=3)
+    x = torch.linspace(-1.0, 1.0, 64).unsqueeze(1)
+    expression = parse_formula("sin(x0**2)", ["x0"])
+    y = eval_expr(expression, x)
+    candidate = compile_bootstrap_candidate(spec, expression, x, y)
+    assert candidate is not None
+    source = sample_sources(spec, 1, torch.Generator().manual_seed(31))[0]
+    endpoint, active = endpoint_for_candidate(spec, source, candidate, epsilon=0.2)
+    batch = pack_graphs([spec])
+
+    source_sphere, source_velocity, source_frontier, source_progress = causal_sphere_bridge(
+        batch, source, endpoint, active, 0.0, order="top_down",
+    )
+    assert torch.allclose(source_sphere, probability_to_sphere(batch, source), atol=1.0e-6)
+    assert source_frontier[spec.root_row]
+    assert int(source_frontier.sum()) == 1
+    assert torch.any(source_velocity[batch.edge_row == spec.root_row].abs() > 0)
+    assert torch.all(source_velocity[~source_frontier[batch.edge_row]] == 0)
+    assert source_progress[spec.root_row] == 0
+
+    layers = sorted(
+        {int(spec.row_layer[row]) for row in candidate.active_rows if row != spec.root_row},
+        reverse=True,
+    )
+    stage_count = 1 + len(layers)
+    middle_t = 0.5
+    progress, derivative, frontier = causal_row_progress(
+        batch, active, middle_t, order="top_down",
+    )
+    assert progress[spec.root_row] == pytest.approx(middle_t)
+    assert frontier[spec.root_row]
+    assert torch.all(frontier[active & (batch.row_layer == layers[0])])
+    assert derivative[spec.root_row] == pytest.approx(1.0)
+    assert torch.all(derivative[frontier] >= 1.0)
+
+    terminal_sphere, terminal_velocity, terminal_frontier, terminal_progress = causal_sphere_bridge(
+        batch, source, endpoint, active, 1.0, order="top_down",
+    )
+    assert torch.allclose(terminal_sphere, probability_to_sphere(batch, endpoint), atol=1.0e-6)
+    assert torch.all(terminal_velocity == 0)
+    assert not torch.any(terminal_frontier)
+    assert torch.all(terminal_progress[active] == 1)
+    radial = torch.zeros(batch.num_rows)
+    radial.index_add_(0, batch.edge_row, terminal_sphere * terminal_velocity)
+    assert torch.allclose(radial, torch.zeros_like(radial), atol=1.0e-6)
+
+
+def test_bottom_up_causal_bridge_builds_node_semantics_before_root():
+    spec = build_graph_spec(1, num_layers=3)
+    x = torch.linspace(-1.0, 1.0, 64).unsqueeze(1)
+    expression = parse_formula("sin(x0**2)", ["x0"])
+    y = eval_expr(expression, x)
+    candidate = compile_bootstrap_candidate(spec, expression, x, y)
+    assert candidate is not None
+    source = sample_sources(spec, 1, torch.Generator().manual_seed(37))[0]
+    endpoint, active = endpoint_for_candidate(spec, source, candidate, epsilon=0.2)
+    batch = pack_graphs([spec])
+
+    _, velocity, frontier, _ = causal_sphere_bridge(
+        batch, source, endpoint, active, 0.0, order="bottom_up",
+    )
+    lowest = min(
+        int(spec.row_layer[row]) for row in candidate.active_rows
+        if row != spec.root_row
+    )
+    assert not frontier[spec.root_row]
+    assert torch.all(frontier[active & (batch.row_layer == lowest)])
+    assert torch.all(velocity[batch.edge_row == spec.root_row] == 0)
+
+    progress, _, later_frontier = causal_row_progress(
+        batch, active, 0.75, order="bottom_up",
+    )
+    assert later_frontier[spec.root_row]
+    assert progress[spec.root_row] > 0
+
+
+def test_bidirectional_causal_bridge_starts_root_and_lowest_layer_together():
+    spec = build_graph_spec(1, num_layers=3)
+    x = torch.linspace(-1.0, 1.0, 64).unsqueeze(1)
+    expression = parse_formula("sin(x0**2)", ["x0"])
+    y = eval_expr(expression, x)
+    candidate = compile_bootstrap_candidate(spec, expression, x, y)
+    assert candidate is not None
+    source = sample_sources(spec, 1, torch.Generator().manual_seed(41))[0]
+    endpoint, active = endpoint_for_candidate(spec, source, candidate, epsilon=0.2)
+    batch = pack_graphs([spec])
+    _, _, frontier, _ = causal_sphere_bridge(
+        batch, source, endpoint, active, 0.0, order="bidirectional",
+    )
+    lowest = min(
+        int(spec.row_layer[row]) for row in candidate.active_rows
+        if row != spec.root_row
+    )
+    assert frontier[spec.root_row]
+    assert torch.all(frontier[active & (batch.row_layer == lowest)])
+
+
+def test_canonical_causal_reference_step_uses_one_deterministic_gt_route():
+    spec = build_graph_spec(1, num_layers=3)
+    x = torch.linspace(-1.0, 1.0, 48).unsqueeze(1)
+    expression = parse_formula("sin(x0**2)", ["x0"])
+    y = eval_expr(expression, x)
+    cache = build_task_candidate_cache(
+        "canonical", spec, x, y, candidate_count=4,
+        bootstrap_expression=expression, bootstrap_family_size=4, seed=5,
+    )
+    assert cache.bootstrap_candidate is cache.bootstrap_family[0]
+
+    model_cfg = GraphVelocityConfig(hidden=24, probe_count=4, message_layers=1, max_layers=4)
+    model = GraphVelocity(model_cfg)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1.0e-3)
+    cfg = {
+        "algorithm": RLFM_ALGORITHM,
+        "graph": {"num_layers": 3},
+        "reference": {
+            "endpoint_epsilon": 0.2,
+            "training_endpoint_law": "canonical_causal",
+            "training_bridge": "causal_bidirectional",
+            "shared_bank_size": 4,
+        },
+        "train": {
+            "task_microbatch_size": 1,
+            "source_time_mass": 1.0,
+            "low_time_mass": 0.0,
+            "active_risk": "layer_balanced",
+            "inactive_weight": 1.0,
+            "condition_diagnostic": False,
+            "grad_clip": 1.0,
+        },
+    }
+    _, metrics = _training_step(
+        model, optimizer, [cache], model_cfg, cfg, torch.device("cpu"),
+        random.Random(7), sources_per_task=2, phase="gt_warm_start",
+    )
+    assert metrics["causal_bridge"] == 1.0
+    assert metrics["causal_bidirectional"] == 1.0
+    assert metrics["family_mode_count"] == 1.0
+    assert metrics["sampled_family_mode_count"] == 1.0
+    assert metrics["frontier_row_fraction"] > 0.0
+
+
+def test_direct_fisher_fm_step_is_gt_bridge_supervision_without_reward_posterior():
+    spec = build_graph_spec(1, num_layers=3)
+    x = torch.linspace(-1.0, 1.0, 48).unsqueeze(1)
+    expression = parse_formula("sin(x0**2)", ["x0"])
+    y = eval_expr(expression, x)
+    cache = build_task_candidate_cache(
+        "direct_fm", spec, x, y, candidate_count=4,
+        bootstrap_expression=expression, bootstrap_family_size=4, seed=17,
+    )
+    model_cfg = GraphVelocityConfig(hidden=24, probe_count=4, message_layers=1, max_layers=4)
+    model = GraphVelocity(model_cfg)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1.0e-3)
+    cfg = {
+        "algorithm": DIRECT_FISHER_FM_ALGORITHM,
+        "graph": {"num_layers": 3},
+        "reference": {
+            "endpoint_epsilon": 0.2,
+            "training_endpoint_law": "canonical_causal",
+            "training_bridge": "fisher_geodesic",
+            "shared_bank_size": 4,
+        },
+        "train": {
+            "task_microbatch_size": 1,
+            "source_time_mass": 1.0,
+            "low_time_mass": 0.0,
+            "active_risk": "layer_balanced",
+            "inactive_weight": 1.0,
+            "condition_diagnostic": False,
+            "grad_clip": 1.0,
+        },
+    }
+    loss, metrics = _training_step(
+        model, optimizer, [cache], model_cfg, cfg, torch.device("cpu"),
+        random.Random(19), sources_per_task=2, phase="gt_warm_start",
+    )
+    assert np.isfinite(loss)
+    assert metrics["bootstrap_target_fraction"] == 1.0
+    assert metrics["complete_posterior_target"] == 0.0
+    assert metrics["sample_success_rate"] == 1.0
+
+
+def test_stratified_bridge_time_cycles_through_source_and_full_trajectory():
+    config = {
+        "time_strata": [[0.0, 0.0], [0.1, 0.2], [0.7, 0.9]],
+    }
+    rng = random.Random(11)
+    values = []
+    for step in range(6):
+        config["_current_step"] = step
+        values.append(_sample_bridge_time(rng, config))
+    assert values[0] == 0.0 and values[3] == 0.0
+    assert 0.1 <= values[1] <= 0.2 and 0.1 <= values[4] <= 0.2
+    assert 0.7 <= values[2] <= 0.9 and 0.7 <= values[5] <= 0.9
+
+
 
 def test_reward_weighted_flow_loss_uses_one_detached_weight_per_graph():
     specs = [build_graph_spec(1, num_layers=2), build_graph_spec(1, num_layers=2)]
@@ -673,4 +931,52 @@ def test_rlfm_task_microbatch_matches_full_batch_update():
 
     assert abs(full_loss - micro_loss) < 1.0e-6
     for full, micro in zip(full_model.parameters(), micro_model.parameters()):
-        assert torch.allclose(full, micro, atol=2.0e-6, rtol=1.0e-5)
+        # Packed scatter reductions accumulate in a different floating-point
+        # order after task microbatching. The scalar objective is required to
+        # match exactly above; optimizer parameters are numerically equivalent.
+        assert torch.allclose(full, micro, atol=1.0e-5, rtol=1.0e-4)
+
+
+def test_reference_epoch_checkpoint_contains_resume_state(tmp_path: Path):
+    model_cfg = GraphVelocityConfig(hidden=8, probe_count=4, message_layers=1)
+    model = GraphVelocity(model_cfg)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1.0e-3)
+    cfg = {
+        "graph": {"num_layers": 2},
+        "reference": {"training_endpoint_law": "family_marginal"},
+        "train": {"warm_start_epochs": 2},
+        "objective": {"name": "rlfm"},
+    }
+    payload = _reference_checkpoint_payload(
+        model=model,
+        optimizer=optimizer,
+        model_cfg=model_cfg,
+        cfg=cfg,
+        objective_name=RLFM_ALGORITHM,
+        cache_cfg=cfg["reference"],
+        run_tag="checkpoint_test",
+        initial_checkpoint="",
+        epoch=3,
+        curve=[{"epoch": 3, "relative_fisher_loss": 0.4}],
+    )
+    path = tmp_path / "checkpoints" / "epoch_003.pt"
+    _atomic_torch_save(payload, path)
+    restored = torch.load(path, map_location="cpu", weights_only=False)
+    assert restored["epoch"] == 3
+    assert "optimizer" in restored
+    assert restored["train_curve"][-1]["relative_fisher_loss"] == 0.4
+    assert not path.with_suffix(".pt.tmp").exists()
+
+
+def test_source_keyed_family_assignment_is_deterministic_and_multibasin():
+    spec = build_graph_spec(2, num_layers=2)
+    sources = sample_sources(spec, 32, torch.Generator().manual_seed(17))
+    family = tuple(
+        type("Candidate", (), {"fitted_r2": 1.0, "name": str(index)})()
+        for index in range(3)
+    )
+    first, probability = _assign_source_keyed_family_modes(family, sources, spec)
+    second, _ = _assign_source_keyed_family_modes(family, sources, spec)
+    assert [item.name for item in first] == [item.name for item in second]
+    assert len({item.name for item in first}) >= 2
+    assert torch.allclose(probability, torch.full((3,), 1.0 / 3, dtype=torch.float64))

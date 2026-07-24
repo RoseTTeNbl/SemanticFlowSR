@@ -1,0 +1,7 @@
+[1/200] symbolicgpt_subset/test/task_000000 r2=-1.0000 modes=0 elapsed=155.70s
+[2/200] symbolicgpt_subset/test/task_000001 r2=-1.0000 modes=0 elapsed=69.46s
+[3/200] symbolicgpt_subset/test/task_000002 r2=-1.0000 modes=0 elapsed=67.97s
+[4/200] symbolicgpt_subset/test/task_000003 r2=-1.0000 modes=0 elapsed=30.83s
+[5/200] symbolicgpt_subset/test/task_000004 r2=-1.0000 modes=0 elapsed=63.52s
+[6/200] symbolicgpt_subset/test/task_000005 r2=-1.0000 modes=0 elapsed=50.16s
+[7/200] symbolicgpt_subset/test/task_000006 r2=1.0000 modes=2 elapsed=53.26s

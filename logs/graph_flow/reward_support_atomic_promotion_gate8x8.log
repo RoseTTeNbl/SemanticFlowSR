@@ -1,0 +1,20 @@
+{
+  "status": "complete",
+  "checkpoint": "results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt",
+  "split": "test",
+  "task_count": 8,
+  "particles": 8,
+  "samples_per_round": 64,
+  "rounds": 3,
+  "threshold": 0.01,
+  "proposal_power": 0.5,
+  "initial_success_rate": 0.0,
+  "support_success_rate": 0.5,
+  "initial_best_r2_mean": 0.20853085553074802,
+  "support_best_r2_mean": 0.7724020513514932,
+  "mean_gain": 0.5638711958207452,
+  "improved_task_fraction": 1.0,
+  "deep_best_fraction": 1.0,
+  "mean_unique_choices_evaluated": 1536.0,
+  "gt_inference": false
+}

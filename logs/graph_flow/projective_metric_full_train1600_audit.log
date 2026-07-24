@@ -1,0 +1,52 @@
+{
+  "status": "complete",
+  "checkpoint": "results/graph_flow/mainline/semantic_metric/projective_jl_r128/semantic_metric.pt",
+  "split": "train",
+  "task_count": 1600,
+  "pair_count": 51200,
+  "distance_correlation": 0.870981752872467,
+  "rmse": 0.0731310248374939,
+  "optimal_global_scale": 1.0055286884307861,
+  "scaled_rmse": 0.07293926179409027,
+  "retrieval_recall_at_3": 0.2911022901535034,
+  "local_retrieval_anchor_count": 12658,
+  "local_retrieval_recall_at_5": 0.8987991809844971,
+  "embedding_effective_rank": 115.75404357910156,
+  "embedding_dim": 128,
+  "invariance_error_mean": 2.4803108544801944e-07,
+  "invariance_error_max": 1.4023796666151611e-06,
+  "protected_pair_count": 51091,
+  "protected_distance_correlation": 0.8708430528640747,
+  "distance_bins": {
+    "0.00_0.25": {
+      "count": 544,
+      "scaled_rmse": 0.010614032857120037
+    },
+    "0.25_0.50": {
+      "count": 812,
+      "scaled_rmse": 0.03147982060909271
+    },
+    "0.50_0.75": {
+      "count": 1118,
+      "scaled_rmse": 0.0464036799967289
+    },
+    "0.75_1.01": {
+      "count": 48726,
+      "scaled_rmse": 0.07431744039058685
+    }
+  },
+  "task_correlation_median": 0.7991846203804016,
+  "task_fraction_above_0_5": 0.9775,
+  "gate": {
+    "pair_count": true,
+    "task_count": true,
+    "distance_correlation": true,
+    "scaled_rmse": true,
+    "local_retrieval_recall_at_5": true,
+    "effective_rank": true,
+    "invariance": true,
+    "protected_correlation": true
+  },
+  "gate_pass": true,
+  "gt_inference": false
+}

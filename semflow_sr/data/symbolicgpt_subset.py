@@ -49,6 +49,7 @@ class SymbolicGPTSubsetConfig:
         "protected_sqrt",
     )
     train_fraction: float = 0.8
+    depth_balanced: bool = False
 
 
 def generate_symbolicgpt_subset(cfg: SymbolicGPTSubsetConfig) -> dict:
@@ -136,6 +137,10 @@ def _generate_item(
         probe_size=int(cfg.num_points),
         x_range=tuple(cfg.x_range),
         ops=tuple(cfg.ops),
+        min_depth=(
+            1 + ((int(index) + (0 if split == "train" else 1)) % max(int(cfg.max_depth), 1))
+            if bool(cfg.depth_balanced) else 1
+        ),
     )
     seen_formulas = seen_formulas if seen_formulas is not None else set()
     for _ in range(2000):

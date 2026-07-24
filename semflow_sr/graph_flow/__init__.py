@@ -9,6 +9,8 @@ from .executor import (
     soft_reachability,
 )
 from .geometry import (
+    causal_row_progress,
+    causal_sphere_bridge,
     fisher_distance_sq,
     probability_to_sphere,
     project_sphere_tangent,
@@ -28,6 +30,8 @@ __all__ = [
     "GraphVelocity",
     "GraphVelocityConfig",
     "build_graph_spec",
+    "causal_row_progress",
+    "causal_sphere_bridge",
     "decode_graph",
     "execute_soft_graph",
     "execute_hard_choice_batch",
