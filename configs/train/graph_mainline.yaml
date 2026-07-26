@@ -1,7 +1,7 @@
 # Canonical SemanticFlowSR mainline.
 #
 # Stages are deliberately gated:
-#   reference proposal -> semantic_metric -> semantic_field -> semantic_refine
+#   reference proposal -> semantic_metric -> analytic semantic_refine gate
 seed: 20260719
 run_tag: semantic_metric_simplex_flow
 cache_tag: gt_depthbalanced_conditional_native5_v1
@@ -98,7 +98,7 @@ reference_stage:
   run_tag: gt_canonical_causal_stratified_native5_1600
   results_root: results/graph_flow/reference
 
-latent_reference_stage:
+on_policy_reference_stage:
   algorithm: on_policy_semantic_mirror_reference
   semantic_checkpoint: results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt
   task_encoder_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
@@ -174,47 +174,16 @@ semantic_metric_stage:
     dropout: 0.05
     constant_epsilon: 0.000001
 
-semantic_field_stage:
-  algorithm: direct_semantic_simplex_field
-  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/metric_stratified_gate32x300/semantic_metric.pt
-  reference_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
-  results_root: results/graph_flow/mainline/direct_semantic_field
-  run_tag: direct_field_gate
-  steps: 6000
-  checkpoint_every: 500
-  bank_size: 8
-  reference_ode_steps: 8
-  minimum_state_time: 0.05
-  maximum_state_time: 0.50
-  beta_star: 8.0
-  trust_radius: 0.05
-  projection_step: 0.05
-  kinetic_weight: 0.001
-  inactive_weight: 0.15
-  minimum_semantic_speed: 0.01
-  initialize_trunk_from_reference: true
-  lr: 0.0002
-  lr_warmup: 200
-  lr_min: 1.0e-5
-  ema_alpha: 0.05
-  weight_decay: 0.0001
-  grad_clip: 1.0
-  log_every: 50
-  checkpoint_every: 200
-  model:
-    latent_dim: 64
-    hidden: 128
-    probe_count: 8
-    message_layers: 4
-    max_layers: 8
-
 semantic_refinement_stage:
-  algorithm: direct_semantic_simplex_field
+  algorithm: analytic_latent_pushforward_replicator_gate
   reference_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
   semantic_checkpoint: results/graph_flow/mainline/semantic_metric/metric_stratified_gate32x300/semantic_metric.pt
-  field_checkpoint: results/graph_flow/mainline/direct_semantic_field/direct_field_gate/semantic_field.pt
   results_root: results/graph_flow/mainline/semantic_metric_simplex_flow
-  run_tag: semantic_reward_velocity_gate8x4
+  run_tag: analytic_latent_pushforward_gate8x4
+  projector: analytic
+  exact_replicator_step: true
+  teacher_ridge: 0.001
+  balance_route_rows: false
   split: test
   task_limit: 8
   task_offset: 0
@@ -225,6 +194,7 @@ semantic_refinement_stage:
   support_samples: 32
   support_elites: 8
   support_size: 16
+  importance_chart_samples: 8
   minimum_support_r2: 0.50
   reward_beta: 16.0
   target_ess_ratio: 0.35
@@ -232,3 +202,19 @@ semantic_refinement_stage:
   refinement_step: 0.05
   trust_radius: 0.05
   support_prior_mass: 0.0
+  particle_local_law: true
+  responsibility_temperature: 0.1
+
+teacher_gate_stage:
+  reference_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt
+  results_root: results/graph_flow/reference
+  run_tag: teacher_gate_v1
+  split: train
+  task_limit: 16
+  sources_per_task: 4
+  rollout_steps: 8
+  t_values: [0.0, 0.1, 0.3, 0.5, 0.7, 0.9]
+  cosine_threshold: 0.80
+  support_samples_per_proposal: 16
+  support_endpoint_epsilon: 0.05

@@ -27,3 +27,10 @@ include = ["semflow_sr*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Historical-line tests (register-DFM, discrete flow, latent RLFM, old
+# distributional/posterior semantics) are excluded from the default run to
+# keep the mainline suite fast. Run them explicitly with `pytest -m legacy`.
+addopts = "-m 'not legacy'"
+markers = [
+    "legacy: tests covering historical (non-mainline) lines; excluded by default",
+]

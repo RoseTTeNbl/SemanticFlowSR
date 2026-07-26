@@ -16,6 +16,7 @@ from ..executor import GraphState, decode_graph, soft_reachability
 from ..geometry import (
     probability_to_sphere,
     project_sphere_tangent,
+    replicator_sphere_velocity,
     sphere_bridge,
     sphere_rk2_step,
     sphere_to_probability,
@@ -142,6 +143,46 @@ class GraphReferenceCorrectionHead(nn.Module):
         ], dim=1)).squeeze(1)
 
 
+class SupportConditionedReferenceHead(nn.Module):
+    """Edge increment conditioned on exact finite-support semantic statistics."""
+
+    correction_type = "support_edge_mlp"
+    requires_support_features = True
+
+    def __init__(self, hidden: int, meta_dim: int, support_dim: int = 5):
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.Linear(3 * int(hidden) + int(meta_dim) + int(support_dim), int(hidden)),
+            nn.SiLU(),
+            nn.Linear(int(hidden), int(hidden)),
+            nn.SiLU(),
+            nn.Linear(int(hidden), 1),
+        )
+        nn.init.zeros_(self.network[-1].weight)
+        nn.init.zeros_(self.network[-1].bias)
+
+    @staticmethod
+    def analytic_score(support_features: torch.Tensor) -> torch.Tensor:
+        return support_features[:, 3] + support_features[:, 4]
+
+    def residual_score(
+        self, edge_features: torch.Tensor, support_features: torch.Tensor,
+    ) -> torch.Tensor:
+        return self.network(
+            torch.cat([edge_features, support_features], dim=1)
+        ).squeeze(1)
+
+    def forward(self, edge_features: torch.Tensor, support_features: torch.Tensor) -> torch.Tensor:
+        if tuple(support_features.shape) != (len(edge_features), 5):
+            raise ValueError("support-conditioned reference expects [edge,5] statistics")
+        # Column three is the exact finite-support Fisher mirror score.  The
+        # network learns only the state/structure-dependent residual required
+        # to make its finite pushforward match the latent CFM target.
+        return self.analytic_score(support_features) + self.residual_score(
+            edge_features, support_features,
+        )
+
+
 class ConditionalReferenceField(nn.Module):
     """Frozen task-conditional field used as the structural mainline prior."""
 
@@ -169,18 +210,34 @@ class ConditionalReferenceField(nn.Module):
                 int(self.cfg.hidden), int(self.reference.edge_meta_dim),
             )
             head.correction_type = "edge_mlp"
+        elif str(kind) == "support_edge_mlp":
+            head = SupportConditionedReferenceHead(
+                int(self.cfg.hidden), int(self.reference.edge_meta_dim),
+            )
         else:
             raise ValueError(f"unknown reference correction kind: {kind!r}")
         self.corrections.append(head)
         return head
 
     @staticmethod
-    def _head_score(head, batch, probability, features, nodes, global_tokens):
+    def _head_score(
+        head, batch, probability, features, nodes, global_tokens,
+        support_features=None,
+    ):
         if hasattr(head, "forward_graph"):
-            return head.forward_graph(
+            score = head.forward_graph(
                 batch, probability, features, nodes, global_tokens,
             )
-        return head(features)
+        elif bool(getattr(head, "requires_support_features", False)):
+            if support_features is None:
+                score = torch.zeros(
+                    len(features), dtype=features.dtype, device=features.device,
+                )
+            else:
+                score = head(features, support_features)
+        else:
+            score = head(features)
+        return float(getattr(head, "output_gain", 1.0)) * score
 
     def freeze(self) -> "ConditionalReferenceField":
         self.eval()
@@ -197,21 +254,78 @@ class ConditionalReferenceField(nn.Module):
         sphere: torch.Tensor,
         context: GraphTaskContext,
         t: float | torch.Tensor,
+        correction_features: torch.Tensor | None = None,
+        residual_cap: float | None = None,
+        correction_graph_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         context = self.encode_task_context(context)
         probability, _soft, features, nodes, global_tokens = self.reference._encode_edges(
             batch, sphere, context, t,
         )
         score = self.reference.edge_head(features).squeeze(1)
+        mirror_score = torch.zeros_like(score)
+        residual_mirror_score = torch.zeros_like(score)
+        has_mirror_head = False
         for head in self.corrections:
-            score = score + self._head_score(
+            if (
+                bool(getattr(head, "requires_support_features", False))
+                and correction_features is not None
+                and hasattr(head, "analytic_score")
+                and hasattr(head, "residual_score")
+            ):
+                gain = float(getattr(head, "output_gain", 1.0))
+                mirror_score = mirror_score + gain * head.analytic_score(
+                    correction_features,
+                )
+                residual_mirror_score = residual_mirror_score + gain * head.residual_score(
+                    features, correction_features,
+                )
+                has_mirror_head = True
+                continue
+            head_score = self._head_score(
                 head, batch, probability, features, nodes, global_tokens,
+                correction_features,
             )
+            if bool(getattr(head, "requires_support_features", False)):
+                has_mirror_head = True
+                mirror_score = mirror_score + head_score
+            else:
+                score = score + head_score
         row_gate = (
             soft_reachability(batch, probability)[1]
             if self.use_reachability_gate else None
         )
-        return project_sphere_tangent(batch, sphere, score, row_gate=row_gate)
+        velocity = project_sphere_tangent(batch, sphere, score, row_gate=row_gate)
+        if has_mirror_head:
+            mirror_velocity = replicator_sphere_velocity(batch, sphere, mirror_score)
+            residual_velocity = replicator_sphere_velocity(
+                batch, sphere, residual_mirror_score,
+            )
+            if row_gate is not None:
+                mirror_velocity = mirror_velocity * row_gate[batch.edge_row]
+                residual_velocity = residual_velocity * row_gate[batch.edge_row]
+            if correction_graph_mask is not None:
+                enabled = torch.as_tensor(
+                    correction_graph_mask,
+                    dtype=mirror_velocity.dtype,
+                    device=mirror_velocity.device,
+                )
+                mirror_velocity = mirror_velocity * enabled[batch.edge_graph]
+                residual_velocity = residual_velocity * enabled[batch.edge_graph]
+            if residual_cap is not None:
+                analytic_norm = segment_sum(
+                    mirror_velocity.square(), batch.edge_graph, batch.num_graphs,
+                ).clamp_min(1.0e-12).sqrt()
+                learned_norm = segment_sum(
+                    residual_velocity.square(), batch.edge_graph, batch.num_graphs,
+                ).clamp_min(1.0e-12).sqrt()
+                scale = torch.minimum(
+                    torch.ones_like(learned_norm),
+                    float(residual_cap) * analytic_norm / learned_norm,
+                )
+                residual_velocity = residual_velocity * scale[batch.edge_graph]
+            velocity = velocity + mirror_velocity + residual_velocity
+        return project_sphere_tangent(batch, sphere, velocity)
 
     def forward_sphere_prefix(
         self,
@@ -220,6 +334,7 @@ class ConditionalReferenceField(nn.Module):
         context: GraphTaskContext,
         t: float | torch.Tensor,
         count: int,
+        correction_features: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Evaluate the frozen field before the newest correction head."""
         context = self.encode_task_context(context)
@@ -227,15 +342,29 @@ class ConditionalReferenceField(nn.Module):
             batch, sphere, context, t,
         )
         score = self.reference.edge_head(features).squeeze(1)
+        mirror_score = torch.zeros_like(score)
+        has_mirror_head = False
         for head in list(self.corrections)[: int(count)]:
-            score = score + self._head_score(
+            head_score = self._head_score(
                 head, batch, probability, features, nodes, global_tokens,
+                correction_features,
             )
+            if bool(getattr(head, "requires_support_features", False)):
+                has_mirror_head = True
+                mirror_score = mirror_score + head_score
+            else:
+                score = score + head_score
         row_gate = (
             soft_reachability(batch, probability)[1]
             if self.use_reachability_gate else None
         )
-        return project_sphere_tangent(batch, sphere, score, row_gate=row_gate)
+        velocity = project_sphere_tangent(batch, sphere, score, row_gate=row_gate)
+        if has_mirror_head:
+            mirror_velocity = replicator_sphere_velocity(batch, sphere, mirror_score)
+            if row_gate is not None:
+                mirror_velocity = mirror_velocity * row_gate[batch.edge_row]
+            velocity = velocity + mirror_velocity
+        return project_sphere_tangent(batch, sphere, velocity)
 
 
 def sha256_file(path: str | Path) -> str:
@@ -246,13 +375,25 @@ def sha256_file(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+def _is_tensor_state_dict(value) -> bool:
+    """Distinguish serialized module weights from legacy config mappings."""
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and all(isinstance(key, str) and torch.is_tensor(item) for key, item in value.items())
+    )
+
+
 def load_reference_checkpoint(path: str | Path, device: torch.device | str) -> ConditionalReferenceField:
     """Load promoted or legacy stage-two reference checkpoints without old modules."""
     payload = torch.load(Path(path), map_location="cpu", weights_only=False)
     config = GraphVelocityConfig(**payload["model_config"])
     model = ConditionalReferenceField(config).to(device)
-    if "reference" in payload:
-        model.reference.load_state_dict(payload["reference"], strict=False)
+    reference_state = payload.get("reference")
+    legacy_state = payload.get("model")
+    if _is_tensor_state_dict(reference_state):
+        weight_source = "reference"
+        incompatible = model.reference.load_state_dict(reference_state, strict=False)
         correction_types = list(payload.get("correction_types", ()))
         for index, state in enumerate(payload.get("corrections", [])):
             kind = (
@@ -261,10 +402,23 @@ def load_reference_checkpoint(path: str | Path, device: torch.device | str) -> C
                 else ("graph_message" if any(key.startswith("message.") for key in state) else "edge_mlp")
             )
             model.add_correction(kind=kind).to(device).load_state_dict(state)
-    elif "model" in payload:
-        model.reference.load_state_dict(payload["model"], strict=False)
+            if index < len(payload.get("correction_gains", ())):
+                model.corrections[-1].output_gain = float(
+                    payload["correction_gains"][index]
+                )
+    elif _is_tensor_state_dict(legacy_state):
+        weight_source = "model"
+        # Runner checkpoints also contain a `reference` key, but in that
+        # format it is the reference *configuration*, not model weights.
+        incompatible = model.reference.load_state_dict(legacy_state, strict=False)
     else:
         raise ValueError("unsupported conditional reference checkpoint")
+    loaded_keys = set(model.reference.state_dict()) - set(incompatible.missing_keys)
+    if not loaded_keys:
+        raise ValueError("reference checkpoint did not load any model parameters")
+    model.checkpoint_path = str(Path(path))
+    model.checkpoint_weight_source = weight_source
+    model.checkpoint_loaded_key_count = len(loaded_keys)
     model.use_reachability_gate = bool(payload.get(
         "reference_reachability_gate", config.reachability_gate,
     ))
@@ -668,18 +822,12 @@ def train_solver_anchored_reference(cfg: dict, *, profile_only: bool = False) ->
 
 
 def train_reference(cfg: dict, *, profile_only: bool = False) -> dict:
-    """Train one of the two promoted reference methods."""
+    """Train the retained GT-conditional Fisher reference."""
     algorithm = str(
         cfg.get("reference_stage", {}).get("algorithm", "gt_bridge")
     )
-    if algorithm == "gt_bridge":
+    if algorithm in {"gt_bridge", "robust_endpoint_bridge"}:
         return train_gt_reference(cfg, profile_only=profile_only)
-    if algorithm == "latent_pushforward":
-        from .latent_reference import train_latent_pushforward_reference
-        return train_latent_pushforward_reference(cfg, profile_only=profile_only)
-    if algorithm == "route_mixture_semantic_gate":
-        from .route_mixture import train_route_mixture_semantic_gate
-        return train_route_mixture_semantic_gate(cfg, profile_only=profile_only)
     raise ValueError(f"unknown reference algorithm: {algorithm!r}")
 
 

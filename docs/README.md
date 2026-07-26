@@ -28,7 +28,7 @@ The active continuous semantic path is:
 ```text
 python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage reference
 python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage semantic_metric
-python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage semantic_field
+python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage semantic_refine
 python scripts/train_graph_mainline.py --config configs/train/graph_mainline.yaml --stage semantic_refine
 ```
 

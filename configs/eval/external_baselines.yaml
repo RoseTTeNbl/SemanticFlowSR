@@ -6,7 +6,7 @@
 
 manifest: data/benchmark_suites/benchmark_manifest.json
 root: data/benchmark_suites
-out: results/external_baselines
+out: results/external_baselines_reduced/native
 
 suite_groups:
   benchmark_nguyen:
@@ -51,30 +51,30 @@ methods:
     env: deap
     script: scripts/run_deap_baseline.py
     args:
-      generations: 40
-      population_size: 1000
+      generations: 20
+      population_size: 500
 
   - id: gplearn
     role: external_comparison
     env: gplearn
     script: scripts/run_gplearn_baseline.py
     args:
-      generations: 20
-      population_size: 1000
+      generations: 10
+      population_size: 500
 
   - id: PySR
     role: external_comparison
     env: pysr
     script: scripts/run_pysr_baseline.py
     args:
-      niterations: 100
+      niterations: 50
 
   - id: DSO
     role: external_comparison
     env: dso37
     script: scripts/run_dsr_baseline.py
     args:
-      n_samples: 100000
+      n_samples: 50000
 
   - id: TPSR-E2E
     role: external_comparison
@@ -93,22 +93,36 @@ methods:
     script: scripts/run_diffusion_sr_baseline.py
     args:
       diffusion_root: external/Symbolic_Regression_With_Diffusion_Models
-      proposal_limit: 2000
-      candidate_limit: 512
+      proposal_limit: 1000
+      candidate_limit: 256
 
+  # Native independent repository runs. None use the shared candidate library.
   - id: SymGPT
-    role: external_comparison
-    env: current
+    role: external_comparison_native_reduced
+    env: symbolicgpt-native
     script: scripts/run_symbolicgpt_baseline.py
     args:
       repo_root: external/symbolicgpt
+      train_limit: 1600
+      val_limit: 160
+      epochs: 24
+      embedding_size: 128
+      layers: 4
+      heads: 4
+      num_points: 128
+      samples: 16
 
   - id: NeSymReS
-    role: external_comparison
-    env: current
+    role: external_comparison_official_checkpoint
+    env: tpsr
     script: scripts/run_nesymres_baseline.py
     args:
       repo_root: external/NeuralSymbolicRegressionThatScales
+      checkpoint: external/NeuralSymbolicRegressionThatScales/weights/10M.ckpt
+      metadata: external/NeuralSymbolicRegressionThatScales/jupyter/100M/eq_setting.json
+      beam_size: 1
+      bfgs_restarts: 0
+      max_input_points: 16
 
   - id: E2E
     role: external_comparison
@@ -123,18 +137,35 @@ methods:
       max_number_bags: 1
 
   - id: HVAE
-    role: external_comparison
-    env: current
+    role: external_comparison_native_reduced
+    env: hvae-native
     script: scripts/run_hvae_baseline.py
     args:
       repo_root: external/HVAE
+      train_expressions: 128
+      epochs: 1
+      latent_size: 8
+      population_size: 8
+      generations: 5
 
   - id: NGGP
-    role: external_comparison
-    env: current
+    role: external_comparison_native_reduced
+    env: nggp-native
     script: scripts/run_nggp_baseline.py
     args:
       repo_root: external/deep-symbolic-optimization-pytorch
+      n_samples: 10
+      population_size: 4
+      generations: 1
+
+  - id: LocalCandidateLibrary
+    role: local_proxy_ablation
+    env: current
+    script: scripts/run_local_candidate_baseline.py
+    args:
+      candidate_limit: 192
+      prefilter_limit: 800
+      eval_subset: 32
 
   - id: TPSR
     enabled: false

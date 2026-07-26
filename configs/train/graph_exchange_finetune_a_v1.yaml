@@ -1,0 +1,58 @@
+seed: 20260726
+cache_tag: gt_depthbalanced_conditional_native5_v1
+cache_root: data/cache/graph_flow
+
+runtime:
+  device: cuda
+  torch_num_threads: 4
+
+data:
+  root: data/generated/symbolicgpt_depthbalanced_2000_200_200
+  train_limit: 64
+
+graph:
+  num_layers: 5
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+
+reference:
+  candidate_count: 32
+  candidate_sampler: structured
+  gt_family_size: 8
+  gt_min_fitted_r2: 0.999
+
+on_policy_reference_stage:
+  algorithm: bridge_plus_exchange
+  run_tag: exchange_finetune_a_gate64
+  results_root: results/graph_flow/v2
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt
+  initial_checkpoint: results/graph_flow/v2/reference_robust_v1/checkpoints/best_relative_fisher.pt
+  support_source: bootstrap
+  target_mode: analytic_target
+  train_mode: correction_head
+  correction_kind: support_edge_mlp
+  correction_gain: 1.0
+  residual_cap: 0.5
+  target_norm_min: 0.05
+  steps: 100
+  task_batch_size: 4
+  rollout_steps: 8
+  semantic_step: 0.125
+  minimum_state_time: 0.20
+  maximum_state_time: 0.90
+  minimum_chart_r2: -1.0
+  minimum_target_r2: 0.95
+  max_support_modes: 16
+  target_ess_ratio: 0.35
+  beta_max: 64.0
+  lr: 0.0001
+  weight_decay: 0.00001
+  grad_clip: 1.0
+  inactive_weight: 0.05
+  checkpoint_every: 25
+  log_every: 10
+  validation_tasks: 16
+  validation_particles: 8
+  validation_ode_steps: 8
+  gate_task_success: 0.50
+  gate_population_success: 0.10
+  gate_valid_rate: 0.90

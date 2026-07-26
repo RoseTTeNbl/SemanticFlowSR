@@ -41,6 +41,7 @@ from semflow_sr.graph_flow.baselines.task_adaptation import _adaptation_times
 from semflow_sr.graph_flow.runner import (
     _atomic_torch_save,
     _assign_source_keyed_family_modes,
+    _merge_reference_endpoint_families,
     _reference_checkpoint_payload,
     _sample_bridge_time,
 )
@@ -66,6 +67,63 @@ from semflow_sr.graph_flow.runner import (
     _load_or_build_caches,
     _training_step,
 )
+from semflow_sr.graph_flow.mainline.reference import (
+    ConditionalReferenceField,
+    load_reference_checkpoint,
+)
+
+
+def test_legacy_reference_checkpoint_prefers_model_weights_over_reference_config(tmp_path):
+    config = GraphVelocityConfig(
+        hidden=16, probe_count=4, message_layers=1, max_layers=4,
+    )
+    field = ConditionalReferenceField(config)
+    with torch.no_grad():
+        field.reference.edge_head[-1].bias.fill_(0.375)
+    checkpoint = tmp_path / "legacy_reference.pt"
+    torch.save({
+        "model_config": vars(config),
+        "model": field.reference.state_dict(),
+        # Legacy runner payloads use this name for configuration metadata.
+        "reference": {"candidate_count": 32, "endpoint_epsilon": 0.2},
+    }, checkpoint)
+
+    loaded = load_reference_checkpoint(checkpoint, "cpu")
+
+    assert torch.equal(
+        loaded.reference.edge_head[-1].bias,
+        field.reference.edge_head[-1].bias,
+    )
+
+
+def test_support_conditioned_reference_velocity_uses_support_features():
+    spec = build_graph_spec(1, num_layers=2)
+    batch = pack_graphs([spec])
+    probability = sample_sources(
+        spec, 1, torch.Generator().manual_seed(19),
+    )[0]
+    sphere = probability_to_sphere(batch, probability)
+    x = torch.linspace(-1.0, 1.0, 24).unsqueeze(1)
+    context = GraphTaskContext.from_tasks(
+        [x], [x[:, 0].square()], probe_count=4,
+    )
+    model = ConditionalReferenceField(GraphVelocityConfig(
+        hidden=16, probe_count=4, message_layers=1, max_layers=4,
+    )).eval()
+    head = model.add_correction(kind="support_edge_mlp")
+    head.output_gain = 1.0
+    absent = torch.zeros(spec.num_edges, 5)
+    directed = absent.clone()
+    directed[:, 3] = torch.linspace(-1.0, 1.0, spec.num_edges)
+
+    baseline = model.forward_sphere(
+        batch, sphere, context, 0.25, correction_features=absent,
+    )
+    conditioned = model.forward_sphere(
+        batch, sphere, context, 0.25, correction_features=directed,
+    )
+
+    assert not torch.allclose(baseline, conditioned)
 
 
 def test_variable_shape_graph_rows_and_root_constraints():
@@ -980,3 +1038,29 @@ def test_source_keyed_family_assignment_is_deterministic_and_multibasin():
     assert [item.name for item in first] == [item.name for item in second]
     assert len({item.name for item in first}) >= 2
     assert torch.allclose(probability, torch.full((3,), 1.0 / 3, dtype=torch.float64))
+
+
+def test_reference_endpoint_merge_keeps_anchors_and_deduplicates_routes():
+    def candidate(name, choice):
+        return type("Candidate", (), {
+            "name": name,
+            "active_rows": (0, 1),
+            "choices": (choice, choice),
+        })()
+
+    anchor = candidate("anchor", 0)
+    duplicate_expansion = candidate("duplicate", 0)
+    novel_expansion = candidate("novel", 1)
+    merged = _merge_reference_endpoint_families(
+        (anchor,), (duplicate_expansion, novel_expansion), maximum_modes=4,
+    )
+    assert [item.name for item in merged] == ["anchor", "novel"]
+
+
+def test_reference_endpoint_merge_accepts_single_anchor_family():
+    anchor = type("Candidate", (), {
+        "active_rows": (0,), "choices": (0,), "name": "anchor",
+    })()
+    assert _merge_reference_endpoint_families(
+        (anchor,), (), maximum_modes=6,
+    ) == (anchor,)

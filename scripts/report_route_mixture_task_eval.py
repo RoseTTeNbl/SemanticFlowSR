@@ -52,6 +52,14 @@ def main() -> None:
         "valid_rate": sum(valid) / len(rows),
         "fast_gp_strict_success_rate": sum(solver_success) / len(rows),
         "fallback_incremental_success_rate": sum(fallback_success) / len(rows),
+        "off_library_rate": float(source.get("off_library_rate", 0.0)),
+        "off_library_win_rate": float(source.get("off_library_win_rate", 0.0)),
+        "off_library_conditional_mean_r2": source.get(
+            "off_library_conditional_mean_r2"
+        ),
+        "mean_r2_minus_support_best": float(
+            source.get("mean_r2_minus_support_best", 0.0)
+        ),
         "runtime_seconds": float(source["seconds"]),
         "runtime_seconds_per_task": float(source["seconds"]) / len(rows),
         "per_task": [{
@@ -63,6 +71,10 @@ def main() -> None:
             "support_best_r2": row["support_best_r2"],
             "solver_best_r2": row.get("solver_best_r2"),
             "final_high_r2_mass": row["final_quality_route_mass"],
+            "decoded_off_library": row.get("decoded_off_library", False),
+            "r2_minus_support_best": row.get("decoded_r2_minus_support_best"),
+            "library_argmax_fitted_r2": row.get("library_argmax_fitted_r2"),
+            "library_argmax_expression": row.get("library_argmax_expression"),
         } for row in rows],
     }
     if args.baseline and Path(args.baseline).exists():

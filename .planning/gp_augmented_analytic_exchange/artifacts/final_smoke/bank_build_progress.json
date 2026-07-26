@@ -1,0 +1,12 @@
+{
+  "processed_tasks": 8,
+  "input_tasks": 8,
+  "usable_banks": 8,
+  "latest_task_id": "symbolicgpt_subset/train/task_000007",
+  "latest_gp_diagnostics": {
+    "discovered_programs": 28,
+    "compatible_programs": 11,
+    "unique_fibers": 19,
+    "retained_candidates": 16
+  }
+}

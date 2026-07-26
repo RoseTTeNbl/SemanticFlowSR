@@ -12,7 +12,12 @@ from dataclasses import dataclass
 import torch
 
 from ..data import endpoint_for_candidate
-from ..geometry import probability_to_sphere, sphere_bridge, sphere_rk2_step
+from ..geometry import (
+    probability_to_sphere,
+    replicator_sphere_velocity,
+    sphere_bridge,
+    sphere_rk2_step,
+)
 from ..model import GraphTaskContext
 from ..spec import pack_graphs
 from .endpoint_population import ess_controlled_gibbs_law
@@ -20,8 +25,10 @@ from .semantic_field import (
     DirectSemanticSimplexField,
     TaskLocalEdgeAdapter,
     direct_semantic_field_loss,
+    hierarchical_mirror_score,
 )
 from .semantic_refinement import (
+    analytic_semantic_mirror_score,
     FiniteSemanticSupport,
     finite_support_semantic_state,
     support_edge_consequence_features,
@@ -48,6 +55,181 @@ class LatentTaskAdaptationConfig:
     adapter_anchor: float = 1.0e-3
     grad_clip: float = 1.0
     log_every: int = 4
+    endpoint_free: bool = True
+    early_score_gain: float = 0.25
+    lower_layer_gain: float = 0.50
+    latent_kernel_neighbors: int = 16
+    latent_kernel_floor: float = 0.05
+
+
+@dataclass(frozen=True)
+class EmpiricalLatentConditionalFlow:
+    """Kernel estimate of a stochastic-interpolant latent velocity field.
+
+    The endpoint bank is used only to estimate ``E[dot Z_t | Z_t=z]``.  The
+    simplex field receives the resulting latent velocity, never an endpoint
+    index or a complete route.  Keeping all source/endpoint pairs preserves
+    the empirical multimodal law that a barycenter target destroys.
+    """
+
+    source: torch.Tensor
+    endpoint: torch.Tensor
+    endpoint_probability: torch.Tensor
+    start_time: float = 0.50
+    neighbors: int = 16
+    bandwidth_floor: float = 0.05
+
+    def __post_init__(self):
+        source = torch.as_tensor(self.source)
+        endpoint = torch.as_tensor(self.endpoint)
+        probability = torch.as_tensor(self.endpoint_probability)
+        if source.ndim != 2 or endpoint.ndim != 2:
+            raise ValueError("latent flow source and endpoint must be matrices")
+        if int(source.shape[1]) != int(endpoint.shape[1]):
+            raise ValueError("latent flow source and endpoint dimensions differ")
+        if probability.ndim != 1 or len(probability) != len(endpoint):
+            raise ValueError("latent flow requires one probability per endpoint")
+        if not 0.0 <= float(self.start_time) < 1.0:
+            raise ValueError("latent flow start_time must lie in [0,1)")
+
+    def to(self, device) -> "EmpiricalLatentConditionalFlow":
+        return EmpiricalLatentConditionalFlow(
+            source=self.source.to(device),
+            endpoint=self.endpoint.to(device),
+            endpoint_probability=self.endpoint_probability.to(device),
+            start_time=float(self.start_time),
+            neighbors=int(self.neighbors),
+            bandwidth_floor=float(self.bandwidth_floor),
+        )
+
+    def velocity(self, state: torch.Tensor, time: float | torch.Tensor) -> torch.Tensor:
+        query = torch.as_tensor(state)
+        if query.ndim != 2 or int(query.shape[1]) != int(self.source.shape[1]):
+            raise ValueError("latent-flow query has the wrong shape")
+        source = self.source.to(query)
+        endpoint = self.endpoint.to(query)
+        endpoint_probability = self.endpoint_probability.to(query).clamp_min(1.0e-12)
+        endpoint_probability = endpoint_probability / endpoint_probability.sum()
+        value = torch.as_tensor(time, dtype=query.dtype, device=query.device).flatten()
+        if int(value.numel()) == 1:
+            value = value.expand(len(query))
+        elif int(value.numel()) != len(query):
+            raise ValueError("latent-flow time must be scalar or one value per query")
+        tau = ((value - float(self.start_time)) / max(
+            1.0 - float(self.start_time), 1.0e-6,
+        )).clamp(0.0, 1.0)
+        pair_source = source[:, None, :].expand(-1, len(endpoint), -1).reshape(
+            -1, int(source.shape[1]),
+        )
+        pair_endpoint = endpoint[None, :, :].expand(len(source), -1, -1).reshape(
+            -1, int(endpoint.shape[1]),
+        )
+        pair_velocity = (pair_endpoint - pair_source) / max(
+            1.0 - float(self.start_time), 1.0e-6,
+        )
+        pair_log_probability = (
+            endpoint_probability.log()[None, :].expand(len(source), -1).reshape(-1)
+            - torch.log(torch.tensor(float(len(source)), dtype=query.dtype, device=query.device))
+        )
+        result = []
+        for row, local_tau in zip(query, tau):
+            center = (1.0 - local_tau) * pair_source + local_tau * pair_endpoint
+            distance2 = (center - row.unsqueeze(0)).square().sum(dim=1)
+            neighbor_count = min(max(int(self.neighbors), 1), len(center))
+            nearest = torch.topk(distance2, k=neighbor_count, largest=False).indices
+            local_distance2 = distance2[nearest]
+            # The local kth-neighbor radius is the standard adaptive bandwidth
+            # for a conditional-mean estimator.  The floor only prevents a
+            # duplicated latent atom from making the estimator singular.
+            bandwidth2 = local_distance2.max().clamp_min(
+                float(self.bandwidth_floor) ** 2,
+            )
+            log_weight = (
+                pair_log_probability[nearest]
+                - 0.5 * local_distance2 / bandwidth2
+            )
+            weight = torch.softmax(log_weight, dim=0)
+            result.append((weight[:, None] * pair_velocity[nearest]).sum(dim=0))
+        return torch.stack(result)
+
+
+@dataclass(frozen=True)
+class AnnealedLatentConditionalFlow:
+    """One explicit tilt step between two empirical latent fields."""
+
+    base: EmpiricalLatentConditionalFlow
+    target: EmpiricalLatentConditionalFlow
+    step: float = 0.25
+
+    def to(self, device) -> "AnnealedLatentConditionalFlow":
+        return AnnealedLatentConditionalFlow(
+            base=self.base.to(device), target=self.target.to(device),
+            step=float(self.step),
+        )
+
+    def velocity(self, state: torch.Tensor, time: float | torch.Tensor) -> torch.Tensor:
+        base = self.base.velocity(state, time)
+        target = self.target.velocity(state, time)
+        return base + float(self.step) * (target - base)
+
+
+@dataclass(frozen=True)
+class EmpiricalLatentFlowEstimate:
+    base_probability: torch.Tensor
+    target_probability: torch.Tensor
+    endpoint_embeddings: torch.Tensor
+    base_semantic: torch.Tensor
+    target_semantic: torch.Tensor
+    base_flow: EmpiricalLatentConditionalFlow
+    target_flow: EmpiricalLatentConditionalFlow
+    beta: float
+    ess_ratio: float
+
+
+def semantic_conditioned_velocity(
+    field,
+    batch,
+    sphere,
+    context,
+    semantic_velocity,
+    t,
+    supports,
+    *,
+    current_semantic,
+    edge_consequence,
+    task_adapter=None,
+    early_score_gain: float = 0.25,
+    lower_layer_gain: float = 0.50,
+):
+    """Shared train/deploy parameterization of the endpoint-free field.
+
+    The analytic score is the complete-support estimate of how a simplex edge
+    changes the requested latent velocity.  It is not a selected route.  The
+    learned field and task-local adapter predict only its state-dependent
+    residual, after which a positive layer/time gain preserves score ordering.
+    """
+    probability = sphere.square()
+    analytic = []
+    for graph, support in enumerate(supports):
+        begin = int(batch.graph_edge_ptr[graph])
+        end = int(batch.graph_edge_ptr[graph + 1])
+        analytic.append(analytic_semantic_mirror_score(
+            batch.specs[graph], probability[begin:end], support,
+            semantic_velocity[graph],
+        ).score)
+    score = field.forward_scores(
+        batch, sphere, context, semantic_velocity, t,
+        current_semantic=current_semantic,
+        edge_consequence=edge_consequence,
+        task_adapter=task_adapter,
+        analytic_score=torch.cat(analytic, dim=0),
+    )
+    shaped, _gain = hierarchical_mirror_score(
+        batch, probability, score, t,
+        early_gain=float(early_score_gain),
+        lower_layer_gain=float(lower_layer_gain),
+    )
+    return replicator_sphere_velocity(batch, sphere, shaped)
 
 
 @dataclass(frozen=True)
@@ -57,6 +239,10 @@ class LatentTaskAdaptationResult:
     base_probability: torch.Tensor
     target_probability: torch.Tensor
     endpoint_embeddings: torch.Tensor
+    base_semantic: torch.Tensor
+    target_semantic: torch.Tensor
+    base_flow: EmpiricalLatentConditionalFlow
+    target_flow: EmpiricalLatentConditionalFlow
     beta: float
     ess_ratio: float
     query_before: dict
@@ -116,6 +302,56 @@ def _candidate_law(spec, source_pool, support, candidates, rewards, cfg):
     return base, law, embeddings
 
 
+@torch.no_grad()
+def estimate_empirical_latent_flows(
+    spec,
+    source_pool: torch.Tensor,
+    support: FiniteSemanticSupport,
+    candidates,
+    rewards: torch.Tensor,
+    config: LatentTaskAdaptationConfig,
+) -> EmpiricalLatentFlowEstimate:
+    """Estimate base and reward-tilted latent fields from a complete-DAG bank."""
+    reward = torch.as_tensor(
+        rewards, dtype=support.embeddings.dtype, device=support.embeddings.device,
+    ).flatten().clamp(-1.0, 1.0)
+    base, law, embeddings = _candidate_law(
+        spec, source_pool, support, candidates, reward, config,
+    )
+    base = base.to(support.embeddings.device)
+    target = law.probability.to(support.embeddings.device)
+    source_latent = torch.stack([
+        finite_support_semantic_state(
+            spec, probability.to(support.embeddings.device), support,
+        )[0]
+        for probability in torch.as_tensor(source_pool)
+    ])
+    base_semantic = (base[:, None] * embeddings).sum(dim=0)
+    target_semantic = (target[:, None] * embeddings).sum(dim=0)
+    kwargs = {
+        "source": source_latent,
+        "endpoint": embeddings,
+        "start_time": float(config.minimum_time),
+        "neighbors": int(config.latent_kernel_neighbors),
+        "bandwidth_floor": float(config.latent_kernel_floor),
+    }
+    return EmpiricalLatentFlowEstimate(
+        base_probability=base,
+        target_probability=target,
+        endpoint_embeddings=embeddings,
+        base_semantic=base_semantic,
+        target_semantic=target_semantic,
+        base_flow=EmpiricalLatentConditionalFlow(
+            endpoint_probability=base, **kwargs,
+        ),
+        target_flow=EmpiricalLatentConditionalFlow(
+            endpoint_probability=target, **kwargs,
+        ),
+        beta=float(law.beta),
+        ess_ratio=float(law.ess_ratio),
+    )
+
+
 def adapt_task_latent_field(
     field: DirectSemanticSimplexField,
     cache,
@@ -142,39 +378,48 @@ def adapt_task_latent_field(
     reward = torch.as_tensor(
         rewards, dtype=support.embeddings.dtype, device=device,
     ).flatten().clamp(-1.0, 1.0)
-    base_probability, law, endpoint_embeddings = _candidate_law(
+    estimate = estimate_empirical_latent_flows(
         spec, source_pool, support, candidates, reward, config,
     )
-    base_probability = base_probability.to(device)
-    target_probability = law.probability.to(device)
-    endpoint_embeddings = endpoint_embeddings.to(device)
+    base_probability = estimate.base_probability.to(device)
+    target_probability = estimate.target_probability.to(device)
+    endpoint_embeddings = estimate.endpoint_embeddings.to(device)
     reward_mean = (base_probability * reward).sum()
     reward_scale = (
         base_probability * (reward - reward_mean).square()
     ).sum().sqrt().clamp_min(0.05)
+    base_semantic = estimate.base_semantic.to(device)
+    target_semantic_mean = estimate.target_semantic.to(device)
     source_pool = torch.as_tensor(source_pool).detach().cpu()
+    base_flow = estimate.base_flow.to(device)
+    target_flow = estimate.target_flow.to(device)
 
     def make_batch(
         local_generator, endpoint_probability, *, count=None, local_adapter=None,
     ):
         count = int(config.batch_size) if count is None else int(count)
         count = max(count, 2)
-        endpoint_index = torch.multinomial(
-            endpoint_probability.detach().cpu(), count,
-            replacement=True, generator=local_generator,
+        endpoint_index = (
+            torch.zeros(count, dtype=torch.long)
+            if bool(config.endpoint_free)
+            else torch.multinomial(
+                endpoint_probability.detach().cpu(), count,
+                replacement=True, generator=local_generator,
+            )
         )
         source_index = torch.randint(
             len(source_pool), (count,), generator=local_generator,
         )
         sources = source_pool[source_index]
         endpoints = []
-        for source, index in zip(sources, endpoint_index.tolist()):
-            endpoint, _ = endpoint_for_candidate(
-                spec, source, candidates[index],
-                epsilon=float(config.endpoint_epsilon),
-            )
-            endpoints.append(endpoint)
-        endpoints = torch.stack(endpoints)
+        if not bool(config.endpoint_free):
+            for source, index in zip(sources, endpoint_index.tolist()):
+                endpoint, _ = endpoint_for_candidate(
+                    spec, source, candidates[index],
+                    epsilon=float(config.endpoint_epsilon),
+                )
+                endpoints.append(endpoint)
+            endpoints = torch.stack(endpoints)
         sampled_time = float(config.minimum_time) + (
             float(config.maximum_time) - float(config.minimum_time)
         ) * torch.rand((), generator=local_generator)
@@ -209,17 +454,23 @@ def adapt_task_latent_field(
                     (count,), float(model_time), dtype=state.dtype, device=device,
                 )
                 requested = (
-                    target_semantic - current_state
-                ) / (1.0 - time_value[:, None]).clamp_min(0.05)
+                    base_flow.velocity(current_state, time_value)
+                    if bool(config.endpoint_free) else
+                    (target_semantic - current_state)
+                    / (1.0 - time_value[:, None]).clamp_min(0.05)
+                )
                 for particle in range(count):
                     consequence_rows.append(support_edge_consequence_features(
                         spec, probability[particle], support, requested[particle],
                     ))
-                return field.forward_sphere(
-                    batch, state, context, requested, time_value,
+                return semantic_conditioned_velocity(
+                    field, batch, state, context, requested, time_value,
+                    tuple(support for _ in range(count)),
                     current_semantic=current_state,
                     edge_consequence=torch.cat(consequence_rows, dim=0),
                     task_adapter=local_adapter,
+                    early_score_gain=float(config.early_score_gain),
+                    lower_layer_gain=float(config.lower_layer_gain),
                 )
 
             duration = max(float(sampled_time) - float(config.minimum_time), 0.0)
@@ -239,10 +490,25 @@ def adapt_task_latent_field(
                 )[0]
                 for particle in range(count)
             ])
+            if bool(config.endpoint_free):
+                tilted_velocity = target_flow.velocity(current, times.to(device))
+                base_path_velocity = base_flow.velocity(current, times.to(device))
+            else:
+                tilted_velocity = (
+                    target_semantic - current
+                ) / (1.0 - times.to(device)[:, None]).clamp_min(0.05)
+                base_path_velocity = tilted_velocity
             path_velocity = (
-                target_semantic - current
-            ) / (1.0 - times.to(device)[:, None]).clamp_min(0.05)
+                tilted_velocity if branch == "rlfm" else
+                base_path_velocity + float(config.tilt_step) * (
+                    tilted_velocity - base_path_velocity
+                )
+            )
         else:
+            if bool(config.endpoint_free):
+                raise ValueError(
+                    "endpoint-free task adaptation requires rollout_consistent=True"
+                )
             bridge_time, remaining_time = refinement_bridge_coordinates(
                 times, float(config.minimum_time),
             )
@@ -254,6 +520,7 @@ def adapt_task_latent_field(
             )
             current = None
             path_velocity = (target_semantic - source_semantic) / remaining_time
+            base_path_velocity = path_velocity
         current = []
         consequence = []
         probability = sphere.square().reshape(count, spec.num_edges)
@@ -273,6 +540,7 @@ def adapt_task_latent_field(
             "sphere": sphere,
             "times": times.to(device),
             "path_velocity": path_velocity,
+            "base_path_velocity": base_path_velocity,
             "current": current,
             "consequence": torch.cat(consequence, dim=0),
             "context": context,
@@ -280,26 +548,39 @@ def adapt_task_latent_field(
 
     def objectives(payload, local_adapter):
         count = int(payload["count"])
+        base_requested = (
+            payload["base_path_velocity"]
+            if bool(config.endpoint_free) and branch == "tilt_matching"
+            else payload["path_velocity"]
+        )
         with torch.no_grad():
-            base_velocity = field.forward_sphere(
+            base_velocity = semantic_conditioned_velocity(
+                field,
                 payload["batch"], payload["sphere"], payload["context"],
-                payload["path_velocity"], payload["times"],
+                base_requested, payload["times"],
+                tuple(support for _ in range(count)),
                 current_semantic=payload["current"],
                 edge_consequence=payload["consequence"],
+                early_score_gain=float(config.early_score_gain),
+                lower_layer_gain=float(config.lower_layer_gain),
             )
             base_objective = direct_semantic_field_loss(
                 payload["batch"], payload["sphere"], base_velocity,
-                payload["path_velocity"],
+                base_requested,
                 tuple(support for _ in range(count)),
                 step_size=float(config.projection_step),
                 kinetic_weight=0.0, inactive_weight=0.0,
             )
-        adapted_velocity = field.forward_sphere(
+        adapted_velocity = semantic_conditioned_velocity(
+            field,
             payload["batch"], payload["sphere"], payload["context"],
             payload["path_velocity"], payload["times"],
+            tuple(support for _ in range(count)),
             current_semantic=payload["current"],
             edge_consequence=payload["consequence"],
             task_adapter=local_adapter,
+            early_score_gain=float(config.early_score_gain),
+            lower_layer_gain=float(config.lower_layer_gain),
         )
         adapted_objective = direct_semantic_field_loss(
             payload["batch"], payload["sphere"], adapted_velocity,
@@ -308,7 +589,7 @@ def adapt_task_latent_field(
             step_size=float(config.projection_step),
             kinetic_weight=0.0, inactive_weight=0.0,
         )
-        if branch == "rlfm":
+        if branch == "rlfm" and not bool(config.endpoint_free):
             ratio = (
                 target_probability[payload["endpoint_index"]]
                 / base_probability[payload["endpoint_index"]].clamp_min(1.0e-12)
@@ -319,7 +600,7 @@ def adapt_task_latent_field(
                 adapted_objective.induced_velocity - target_velocity
             ).square().sum(dim=1) / target_velocity.square().sum(dim=1).clamp_min(1.0e-4)
             loss = (ratio * per_sample).mean()
-        else:
+        elif branch == "tilt_matching" and not bool(config.endpoint_free):
             advantage = (
                 reward[payload["endpoint_index"]] - reward_mean
             ) / reward_scale
@@ -336,6 +617,17 @@ def adapt_task_latent_field(
             per_sample = (
                 predicted_correction - target_correction
             ).square().sum(dim=1) / target_correction.square().sum(
+                dim=1,
+            ).clamp_min(1.0e-4)
+            loss = per_sample.mean()
+        else:
+            # The support bank estimates the empirical latent endpoint law;
+            # it does not choose a route for this sample.  The adapter is fit
+            # only through the latent velocity induced by a simplex step.
+            target_velocity = payload["path_velocity"].detach()
+            per_sample = (
+                adapted_objective.induced_velocity - target_velocity
+            ).square().sum(dim=1) / target_velocity.square().sum(
                 dim=1,
             ).clamp_min(1.0e-4)
             loss = per_sample.mean()
@@ -391,6 +683,10 @@ def adapt_task_latent_field(
             "correction_cosine": float(correction_cosine),
             "relative_correction_error": float(correction_error.mean()),
             "correction_norm_ratio": float(correction_norm_ratio),
+            "latent_velocity_dispersion": float(
+                path.std(dim=0, unbiased=False).square().sum().sqrt()
+            ),
+            "latent_velocity_mean_norm": float(path.mean(dim=0).norm()),
         }
 
     query_probability = target_probability if branch == "rlfm" else base_probability
@@ -437,16 +733,25 @@ def adapt_task_latent_field(
         base_probability=base_probability.detach().cpu(),
         target_probability=target_probability.detach().cpu(),
         endpoint_embeddings=endpoint_embeddings.detach().cpu(),
-        beta=float(law.beta),
-        ess_ratio=float(law.ess_ratio),
+        base_semantic=base_semantic.detach().cpu(),
+        target_semantic=target_semantic_mean.detach().cpu(),
+        base_flow=base_flow.to("cpu"),
+        target_flow=target_flow.to("cpu"),
+        beta=float(estimate.beta),
+        ess_ratio=float(estimate.ess_ratio),
         query_before=query_before,
         query_after=query_after,
     )
 
 
 __all__ = [
+    "AnnealedLatentConditionalFlow",
+    "EmpiricalLatentConditionalFlow",
+    "EmpiricalLatentFlowEstimate",
     "LatentTaskAdaptationConfig",
     "LatentTaskAdaptationResult",
     "adapt_task_latent_field",
+    "estimate_empirical_latent_flows",
     "refinement_bridge_coordinates",
+    "semantic_conditioned_velocity",
 ]

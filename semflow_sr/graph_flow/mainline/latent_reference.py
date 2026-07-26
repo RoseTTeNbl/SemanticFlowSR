@@ -18,6 +18,8 @@ from .importance_semantic_support import (
     build_importance_semantic_support,
     importance_support_state,
 )
+from .endpoint_population import ess_controlled_gibbs_law
+from .latent_task_adaptation import EmpiricalLatentConditionalFlow
 from .semantic_coordinate import task_semantic_coordinate
 from .reference import load_reference_checkpoint, sha256_file
 from .semantic_field import (
@@ -78,7 +80,35 @@ def _task_support(cache, spec, metric, stage, generator, device):
             [item.choices for item in family], dtype=torch.long,
         ),
     )
-    return support, coordinate.target.unsqueeze(0), context
+    base_state, base_probability, _ess = importance_support_state(
+        spec, base.to(device), support,
+    )
+    distance2 = (
+        support.embeddings - coordinate.target.to(support.embeddings).unsqueeze(0)
+    ).square().sum(dim=1)
+    scale = distance2.median().clamp_min(1.0e-4)
+    semantic_reward = -(distance2 / scale).clamp_max(20.0)
+    law = ess_controlled_gibbs_law(
+        semantic_reward,
+        base_probability=base_probability,
+        target_ess_ratio=float(stage.get("target_ess_ratio", 0.50)),
+        minimum_base_ess_ratio=max(
+            float(stage.get("target_ess_ratio", 0.50)), 0.50,
+        ),
+        beta_max=float(stage.get("beta_max", 16.0)),
+    )
+    target_probability = law.probability.to(support.embeddings)
+    target_mean = (
+        target_probability[:, None] * support.embeddings
+    ).sum(dim=0, keepdim=True)
+    return support, {
+        "target": target_mean,
+        "endpoint_probability": target_probability,
+        "endpoint_embeddings": support.embeddings,
+        "beta": float(law.beta),
+        "ess_ratio": float(law.ess_ratio),
+        "base_state": base_state,
+    }, context
 
 
 def _bounded_replicator_score(batch, probability, score, *, dt, max_logit_step):
@@ -109,13 +139,18 @@ def _mirror_temperature(stage, t, semantic_cosine, ess_ratio):
 
 def _field_step_objects(
     field, batch, sphere, context, support, target, t, stage,
+    *, latent_flow=None,
 ):
     spec = batch.specs[0]
     probability = sphere.square()
     current, _weights, ess = importance_support_state(spec, probability, support)
-    target_velocity = analytic_latent_velocity(
-        current.unsqueeze(0), target, t,
-        epsilon=float(stage.get("terminal_epsilon", 0.05)),
+    target_velocity = (
+        latent_flow.velocity(current.unsqueeze(0), t)
+        if latent_flow is not None else
+        analytic_latent_velocity(
+            current.unsqueeze(0), target, t,
+            epsilon=float(stage.get("terminal_epsilon", 0.05)),
+        )
     )
     with torch.no_grad():
         mirror = analytic_semantic_mirror_score(
@@ -218,6 +253,7 @@ def _field_step_objects(
 @torch.no_grad()
 def _rollout_to_step(
     field, batch, source, context, support, target, step, total_steps, stage,
+    *, latent_flow=None,
 ):
     sphere = probability_to_sphere(batch, source.to(batch.edge_src.device))
     dt = 1.0 / max(int(total_steps), 1)
@@ -225,6 +261,7 @@ def _rollout_to_step(
         t = float(index) * dt
         objects = _field_step_objects(
             field, batch, sphere, context, support, target, t, stage,
+            latent_flow=latent_flow,
         )
         sphere = replicator_step(
             batch, sphere, objects["bounded_score"], dt,
@@ -356,9 +393,21 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
         return support_cache[cache.task_id]
 
     def sample(cache, local_generator, *, selected_step=None):
-        spec, support, target, context = task_objects(cache)
+        spec, support, metadata, context = task_objects(cache)
+        target = metadata["target"]
         batch = pack_graphs([spec], device=device)
         source = sample_sources(spec, 1, local_generator)[0]
+        source_state = importance_support_state(
+            spec, source.to(device), support,
+        )[0]
+        latent_flow = EmpiricalLatentConditionalFlow(
+            source=source_state.unsqueeze(0),
+            endpoint=metadata["endpoint_embeddings"],
+            endpoint_probability=metadata["endpoint_probability"],
+            start_time=0.0,
+            neighbors=int(stage.get("latent_kernel_neighbors", 16)),
+            bandwidth_floor=float(stage.get("latent_kernel_floor", 0.05)),
+        )
         rollout_steps = max(int(stage.get("rollout_steps", 8)), 1)
         step = (
             int(torch.randint(rollout_steps, (), generator=local_generator))
@@ -366,10 +415,10 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
         )
         sphere = _rollout_to_step(
             field, batch, source, context, support, target,
-            step, rollout_steps, stage,
+            step, rollout_steps, stage, latent_flow=latent_flow,
         )
         t = float(step) / rollout_steps
-        return batch, sphere, context, support, target, t, source
+        return batch, sphere, context, support, target, t, source, latent_flow
 
     fixed = [
         (cache, *sample(
@@ -385,14 +434,15 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
         errors, cosines, ess_rows, records = [], [], [], []
         rollout_steps = max(int(stage.get("rollout_steps", 8)), 1)
         dt = 1.0 / rollout_steps
-        for cache, batch, _fixed_sphere, context, support, target, t, source in fixed:
+        for cache, batch, _fixed_sphere, context, support, target, t, source, latent_flow in fixed:
             step = int(round(float(t) * rollout_steps))
             sphere = _rollout_to_step(
                 field, batch, source, context, support, target,
-                step, rollout_steps, stage,
+                step, rollout_steps, stage, latent_flow=latent_flow,
             )
             objects = _field_step_objects(
                 field, batch, sphere, context, support, target, t, stage,
+                latent_flow=latent_flow,
             )
             _loss, error, cosine, inactive, kinetic = _training_objective(
                 batch, sphere, objects, support, stage,
@@ -448,10 +498,10 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
                 "gt_family_minimum_margin": route_margin,
             })
         final_records = []
-        for cache, batch, _sphere, context, support, target, _t, source in fixed:
+        for cache, batch, _sphere, context, support, target, _t, source, latent_flow in fixed:
             endpoint = _rollout_to_step(
                 field, batch, source, context, support, target,
-                rollout_steps, rollout_steps, stage,
+                rollout_steps, rollout_steps, stage, latent_flow=latent_flow,
             )
             probability = endpoint.square()
             state, _weight, ess = importance_support_state(
@@ -502,11 +552,12 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
     started = time.perf_counter(); curve = []; initial = evaluate()
     for step in range(steps):
         cache = train_caches[int(torch.randint(len(train_caches), (), generator=generator))]
-        batch, sphere, context, support, target, t, _source = sample(
+        batch, sphere, context, support, target, t, _source, latent_flow = sample(
             cache, generator,
         )
         objects = _field_step_objects(
             field, batch, sphere, context, support, target, t, stage,
+            latent_flow=latent_flow,
         )
         loss, semantic_error, semantic_cosine, inactive, kinetic = _training_objective(
             batch, sphere, objects, support, stage,
@@ -550,7 +601,8 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
         if not profile_only and (step + 1) % int(stage.get("checkpoint_every", 250)) == 0:
             torch.save({
                 "algorithm": "on_policy_semantic_mirror_reference",
-                "semantic_chart": "fixed_importance_support_exact_jvp",
+                "semantic_chart": "importance_support_distributional_latent_cfm",
+                "latent_target_law": "kernel_conditional_stochastic_interpolant",
                 "step": step + 1,
                 "field": field.state_dict(),
                 "field_config": asdict(field.cfg),
@@ -562,7 +614,8 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
     summary = {
         "status": "profiled" if profile_only else "complete",
         "algorithm": "on_policy_semantic_mirror_reference",
-        "semantic_chart": "fixed_importance_support_exact_jvp",
+        "semantic_chart": "importance_support_distributional_latent_cfm",
+        "latent_target_law": "kernel_conditional_stochastic_interpolant",
         "initial": initial,
         "final": final,
         "curve": curve,
@@ -577,7 +630,8 @@ def train_latent_pushforward_reference(cfg: dict, *, profile_only: bool = False)
     if not profile_only:
         torch.save({
             "algorithm": "on_policy_semantic_mirror_reference",
-            "semantic_chart": "fixed_importance_support_exact_jvp",
+            "semantic_chart": "importance_support_distributional_latent_cfm",
+            "latent_target_law": "kernel_conditional_stochastic_interpolant",
             "field": field.state_dict(),
             "field_config": asdict(field.cfg),
             "semantic_checkpoint": stage["semantic_checkpoint"],

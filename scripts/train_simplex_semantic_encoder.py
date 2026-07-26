@@ -149,18 +149,36 @@ def run(args):
 
     @torch.no_grad()
     def evaluate():
-        errors, cosines, noise = [], [], []
-        for batch, sphere, context, target, population in fixed:
+        errors, cosines, noise, per_task = [], [], [], []
+        for task_index, (batch, sphere, context, target, population) in enumerate(fixed):
             prediction = model(batch, sphere, context, 0.5)[0]
-            errors.append((prediction - target).square().sum() / target.square().sum().clamp_min(1e-8))
-            cosines.append(torch.nn.functional.cosine_similarity(prediction, target, dim=0))
+            error = (prediction - target).square().sum() / target.square().sum().clamp_min(1e-8)
+            cosine = torch.nn.functional.cosine_similarity(prediction, target, dim=0)
             half = len(population) // 2
-            noise.append((population[:half].mean(0) - population[half:].mean(0)).norm()
-                         / population.std(0).norm().clamp_min(1e-6))
+            discrepancy = (
+                (population[:half].mean(0) - population[half:].mean(0)).norm()
+                / population.std(0).norm().clamp_min(1e-6)
+            )
+            errors.append(error); cosines.append(cosine); noise.append(discrepancy)
+            per_task.append({
+                "task_id": val_caches[task_index].task_id,
+                "relative_error": float(error),
+                "cosine": float(cosine),
+                "teacher_half_discrepancy": float(discrepancy),
+                "target_norm": float(target.norm()),
+                "prediction_norm": float(prediction.norm()),
+            })
+        error_tensor = torch.stack(errors)
+        cosine_tensor = torch.stack(cosines)
         return {
-            "relative_error": float(torch.stack(errors).mean()),
-            "cosine": float(torch.stack(cosines).mean()),
+            "relative_error": float(error_tensor.mean()),
+            "relative_error_median": float(error_tensor.median()),
+            "cosine": float(cosine_tensor.mean()),
+            "cosine_median": float(cosine_tensor.median()),
+            "cosine_min": float(cosine_tensor.min()),
+            "cosine_fraction_above_0_5": float((cosine_tensor > 0.5).float().mean()),
             "teacher_half_discrepancy": float(torch.stack(noise).mean()),
+            "per_task": per_task,
         }
 
     initial = evaluate()

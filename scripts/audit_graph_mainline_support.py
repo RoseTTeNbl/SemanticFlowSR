@@ -230,13 +230,21 @@ def main() -> None:
     cfg = yaml.safe_load(Path(args.config).read_text())
     if args.device:
         cfg.setdefault("runtime", {})["device"] = args.device
+    audit_stage = cfg.setdefault("reference_audit_stage", {})
     if args.run_tag:
-        cfg.setdefault("reaction_stage", {})["run_tag"] = args.run_tag
+        audit_stage["run_tag"] = args.run_tag
     if args.checkpoint:
-        cfg.setdefault("reaction_stage", {})["reference_checkpoint"] = args.checkpoint
+        audit_stage["reference_checkpoint"] = args.checkpoint
     seed = int(cfg.get("seed", 20260716))
     device = _resolve_device(cfg.get("runtime", {}).get("device", "auto"))
-    checkpoint = Path(cfg["reaction_stage"]["reference_checkpoint"])
+    checkpoint_value = audit_stage.get("reference_checkpoint")
+    if not checkpoint_value:
+        checkpoint_value = cfg.get("semantic_refinement_stage", {}).get(
+            "reference_checkpoint"
+        )
+    if not checkpoint_value:
+        raise ValueError("reference checkpoint is required")
+    checkpoint = Path(checkpoint_value)
     payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
     graph = payload["graph"]
     model = load_reference_checkpoint(checkpoint, device)
@@ -266,7 +274,9 @@ def main() -> None:
             device=device,
             seed=seed + offset + 20000,
         )
-    output = Path(cfg["reaction_stage"]["results_root"]) / cfg["reaction_stage"]["run_tag"]
+    output = Path(audit_stage.get(
+        "results_root", "results/graph_flow/v2/reference_audits",
+    )) / str(audit_stage.get("run_tag", checkpoint.stem))
     diagnostics = output / "diagnostics"
     diagnostics.mkdir(parents=True, exist_ok=True)
     result = {

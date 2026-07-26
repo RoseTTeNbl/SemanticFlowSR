@@ -33,6 +33,7 @@ class DirectSemanticFieldConfig:
     residual_fraction: float = 0.25
     residual_score_floor: float = 0.05
     residual_scale_cap: float = 5.0
+    task_adapter_scale: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -252,10 +253,11 @@ class DirectSemanticSimplexField(nn.Module):
             raise ValueError("edge consequence features are disabled")
         edge_hidden = self.edge_head[1](self.edge_head[0](torch.cat(head_input, dim=1)))
         residual = self.edge_head[2](edge_hidden).squeeze(1)
-        if task_adapter is not None:
-            residual = residual + task_adapter(edge_hidden)
+        task_residual = (
+            None if task_adapter is None else task_adapter(edge_hidden)
+        )
         if analytic_score is None:
-            return residual
+            return residual if task_residual is None else residual + task_residual
         analytic = torch.as_tensor(
             analytic_score, dtype=sphere.dtype, device=sphere.device,
         ).flatten()
@@ -269,7 +271,17 @@ class DirectSemanticSimplexField(nn.Module):
             float(self.cfg.residual_fraction) * row_rms
             + float(self.cfg.residual_score_floor)
         ).clamp_max(float(self.cfg.residual_scale_cap))
-        return analytic + torch.tanh(residual) * residual_scale[batch.edge_row]
+        score = analytic + torch.tanh(residual) * residual_scale[batch.edge_row]
+        if task_residual is not None:
+            # A weak analytic direction must not also cap the task-specific
+            # correction to a negligible norm. Keep it bounded, but give it
+            # an independent scale in both adaptation and deployment.
+            score = score + (
+                float(self.cfg.task_adapter_scale)
+                * torch.tanh(task_residual)
+                * residual_scale[batch.edge_row]
+            )
+        return score
 
     def forward_sphere(
         self,

@@ -19,6 +19,7 @@ class FiniteSemanticSupport:
     embeddings: torch.Tensor  # [route,latent]
     base_weights: torch.Tensor | None = None
     length_normalize: bool = False
+    base_log_weights: torch.Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -43,12 +44,102 @@ class AnalyticSemanticMirror:
 
 
 @dataclass(frozen=True)
+class AnalyticScoreTeacher:
+    """Minimum-norm categorical score field for a requested latent velocity."""
+
+    score: torch.Tensor
+    probability_velocity: torch.Tensor
+    induced_velocity: torch.Tensor
+    residual_norm: torch.Tensor
+    target_norm: torch.Tensor
+    condition_number: torch.Tensor
+
+
+@dataclass(frozen=True)
+class AnalyticRouteTiltTeacher:
+    """Minimum-norm edge scores matching complete-route reward advantages."""
+
+    score: torch.Tensor
+    probability_velocity: torch.Tensor
+    route_log_rate: torch.Tensor
+    target_advantage: torch.Tensor
+    route_weights: torch.Tensor
+    weighted_rmse: torch.Tensor
+    rate_cosine: torch.Tensor
+    expected_reward_derivative: torch.Tensor
+    condition_number: torch.Tensor
+
+
+@dataclass(frozen=True)
 class CoherentSemanticDeparture:
     score: torch.Tensor
     route_index: int
     alignment: torch.Tensor
     route_weight: torch.Tensor
     available: bool
+
+
+def particle_route_responsibilities(
+    spec: GraphSpec,
+    probabilities: torch.Tensor,
+    support: FiniteSemanticSupport,
+    *,
+    temperature: float = 1.0,
+    minimum: float = 1.0e-30,
+) -> torch.Tensor:
+    """Assign complete support routes softly to a mixture of simplex particles.
+
+    The returned matrix has shape ``[particle, route]`` and each route column
+    sums to one.  Responsibilities use the true active-fiber likelihood, so
+    inactive graph rows cannot affect which particle owns a semantic basin.
+    This is a mixture decomposition, not a source-to-endpoint pairing: every
+    particle retains non-zero access to every route.
+    """
+    value = torch.as_tensor(probabilities)
+    if value.ndim != 2 or int(value.shape[1]) != spec.num_edges:
+        raise ValueError("particle probabilities must have shape [N, edges]")
+    if float(temperature) <= 0.0:
+        raise ValueError("responsibility temperature must be positive")
+    choices = support.choices.to(value.device)
+    active = support.active_rows.to(value.device)
+    row_begin = spec.row_ptr[:-1].to(device=value.device, dtype=torch.long)
+    selected = row_begin.unsqueeze(0) + choices
+    # [particle, route, row]
+    selected_probability = value[:, selected].clamp_min(float(minimum))
+    log_mass = torch.where(
+        active.unsqueeze(0),
+        selected_probability.log(),
+        torch.zeros_like(selected_probability),
+    ).sum(dim=2)
+    return torch.softmax(log_mass / float(temperature), dim=0)
+
+
+def condition_support_on_particle(
+    support: FiniteSemanticSupport,
+    responsibility: torch.Tensor,
+    *,
+    minimum: float = 1.0e-8,
+) -> FiniteSemanticSupport:
+    """Return a fixed local semantic chart for one mixture component."""
+    owner = torch.as_tensor(
+        responsibility,
+        dtype=support.embeddings.dtype,
+        device=support.embeddings.device,
+    ).flatten()
+    if len(owner) != len(support.choices):
+        raise ValueError("one responsibility is required per support route")
+    base = (
+        torch.ones_like(owner)
+        if support.base_weights is None else support.base_weights.to(owner)
+    )
+    return FiniteSemanticSupport(
+        choices=support.choices,
+        active_rows=support.active_rows,
+        embeddings=support.embeddings,
+        base_weights=base * owner.clamp_min(float(minimum)),
+        length_normalize=support.length_normalize,
+        base_log_weights=None,
+    )
 
 
 def semantic_reward_endpoint_flow(
@@ -119,18 +210,38 @@ def finite_support_semantic_state(
     ).sum(dim=1)
     active_count = active.sum(dim=1).to(value.dtype).clamp_min(1.0)
     if bool(support.length_normalize):
-        # Historical ablation only. The promoted law uses the true product
-        # likelihood of every active route decision.
+        # Geometric-mean route likelihood removes the systematic preference
+        # for short expressions while retaining every active-row decision.
         log_mass = log_mass / active_count
-    base = (
-        torch.ones_like(log_mass)
-        if support.base_weights is None else torch.as_tensor(
-            support.base_weights, dtype=value.dtype, device=value.device,
+    if support.base_log_weights is not None:
+        base_log = torch.as_tensor(
+            support.base_log_weights, dtype=value.dtype, device=value.device,
         ).flatten()
-    )
-    logits = log_mass + base.clamp_min(float(minimum)).log()
+        logits = log_mass + base_log
+    else:
+        base = (
+            torch.ones_like(log_mass)
+            if support.base_weights is None else torch.as_tensor(
+                support.base_weights, dtype=value.dtype, device=value.device,
+            ).flatten()
+        )
+        logits = log_mass + base.clamp_min(float(minimum)).log()
     weight = torch.softmax(logits, dim=0)
     return (weight[:, None] * embedding).sum(dim=0), weight
+
+
+def _route_occurrence_scale(
+    support: FiniteSemanticSupport, *, dtype: torch.dtype, device: torch.device,
+) -> torch.Tensor:
+    """Derivative scale of the configured complete-route log likelihood."""
+    if not bool(support.length_normalize):
+        return torch.ones(
+            len(support.choices), dtype=dtype, device=device,
+        )
+    return (
+        support.active_rows.to(device=device)
+        .sum(dim=1).to(dtype).clamp_min(1.0).reciprocal()
+    )
 
 
 def support_edge_consequence_features(
@@ -138,6 +249,8 @@ def support_edge_consequence_features(
     probability: torch.Tensor,
     support: FiniteSemanticSupport,
     semantic_velocity: torch.Tensor,
+    *,
+    include_mirror_score: bool = False,
 ) -> torch.Tensor:
     """Exact logit-consequence statistics for every graph edge."""
     mean, weight, consequence, mass = support_edge_semantic_covariance(
@@ -156,8 +269,19 @@ def support_edge_consequence_features(
     logit_consequence = consequence - value[:, None] * row_covariance[edge_row]
     direction = semantic_velocity.to(logit_consequence)
     alignment = (logit_consequence * direction.unsqueeze(0)).sum(dim=1)
+    # The correction head emits a categorical score.  Its exact Fisher score
+    # is M_e^T u / q_e; replicator dynamics then recovers the centered logit
+    # consequence above.  Supplying only `alignment` silently changes
+    # coordinates and suppresses useful low-probability route edges.
+    mirror_score = (
+        (consequence * direction.unsqueeze(0)).sum(dim=1)
+        / value.clamp_min(1.0e-8)
+    )
     norm = logit_consequence.square().sum(dim=1).sqrt()
-    return torch.stack([alignment, norm, mass], dim=1)
+    base = torch.stack([alignment, norm, mass], dim=1)
+    if not bool(include_mirror_score):
+        return base
+    return torch.cat([base, mirror_score.unsqueeze(1)], dim=1)
 
 
 def support_edge_semantic_covariance(
@@ -187,9 +311,16 @@ def support_edge_semantic_covariance(
     route_index = torch.arange(
         len(choices), device=weight.device,
     ).unsqueeze(1).expand_as(choices).flatten()[flat_active]
-    contribution = weight[route_index, None] * centered[route_index]
+    occurrence_scale = _route_occurrence_scale(
+        support, dtype=weight.dtype, device=weight.device,
+    )
+    contribution = (
+        weight[route_index, None]
+        * occurrence_scale[route_index, None]
+        * centered[route_index]
+    )
     consequence.index_add_(0, flat_edge, contribution)
-    mass.index_add_(0, flat_edge, weight[route_index])
+    mass.index_add_(0, flat_edge, weight[route_index] * occurrence_scale[route_index])
     # Keep occurrence mass in the exact covariance. Dividing here would make
     # a rare route edge as strong as a frequently occurring route edge.
     return mean, weight, consequence, mass
@@ -220,6 +351,9 @@ def support_pushforward_velocity(
         velocity[selected] / value[selected].clamp_min(float(minimum)),
         torch.zeros_like(value[selected]),
     ).sum(dim=1)
+    log_rate = log_rate * _route_occurrence_scale(
+        support, dtype=value.dtype, device=value.device,
+    )
     centered = support.embeddings.to(value.device, value.dtype) - mean.unsqueeze(0)
     return (weight[:, None] * centered * log_rate[:, None]).sum(dim=0)
 
@@ -266,6 +400,197 @@ def analytic_semantic_mirror_score(
         score=score,
         probability_velocity=probability_velocity,
         induced_velocity=induced,
+    )
+
+
+def analytic_score_teacher(
+    spec: GraphSpec,
+    probability: torch.Tensor,
+    support: FiniteSemanticSupport,
+    semantic_velocity: torch.Tensor,
+    *,
+    ridge: float = 1.0e-3,
+    minimum_probability: float = 1.0e-8,
+) -> AnalyticScoreTeacher:
+    """Solve the finite-support semantic score inverse problem.
+
+    A categorical score ``a`` changes each row by
+    ``dot(q_e) = q_e (a_e - E_q[a])``.  The exact finite-support
+    pushforward is linear in this score.  This routine solves
+
+        min_a ||J_score a - u||^2 + ridge * sum_e q_e a_e^2,
+
+    where ``J_score`` is obtained from the complete-route covariance, not
+    from finite differences or a neural inverse.  Scores are row-centered
+    before returning, so they are directly usable by replicator dynamics.
+    """
+    value = torch.as_tensor(probability).flatten()
+    direction = torch.as_tensor(
+        semantic_velocity, dtype=value.dtype, device=value.device,
+    ).flatten()
+    _state, _weight, covariance, _mass = support_edge_semantic_covariance(
+        spec, value, support,
+    )
+    edge_row = torch.repeat_interleave(
+        torch.arange(spec.num_rows, device=value.device),
+        spec.row_ptr[1:].to(value.device) - spec.row_ptr[:-1].to(value.device),
+    )
+    row_covariance = torch.zeros(
+        spec.num_rows, covariance.shape[1], dtype=value.dtype, device=value.device,
+    )
+    row_covariance.index_add_(0, edge_row, covariance)
+    # J_score[e,:] maps a raw row score to the semantic pushforward after the
+    # categorical centering term is removed.
+    jacobian = covariance - value[:, None] * row_covariance[edge_row]
+    weight = value.clamp_min(float(minimum_probability))
+    inv_weight = weight.reciprocal()
+    gram = jacobian.transpose(0, 1) @ (jacobian * inv_weight[:, None])
+    eye = torch.eye(gram.shape[0], dtype=gram.dtype, device=gram.device)
+    # Dual form: this avoids solving an edge-sized system and remains cheap
+    # for graphs with many rows.
+    dual = gram + float(ridge) * eye
+    coeff = torch.linalg.solve(dual, direction)
+    score = inv_weight * (jacobian @ coeff)
+    row_mean = torch.zeros(spec.num_rows, dtype=value.dtype, device=value.device)
+    row_mean.index_add_(0, edge_row, value * score)
+    score = score - row_mean[edge_row]
+    probability_velocity = value * score
+    induced = support_pushforward_velocity(
+        spec, value, probability_velocity, support,
+        minimum=minimum_probability,
+    )
+    singular = torch.linalg.svdvals(dual)
+    condition = singular.max() / singular.min().clamp_min(1.0e-12)
+    return AnalyticScoreTeacher(
+        score=score,
+        probability_velocity=probability_velocity,
+        induced_velocity=induced,
+        residual_norm=(induced - direction).norm(),
+        target_norm=direction.norm(),
+        condition_number=condition,
+    )
+
+
+def analytic_route_tilt_teacher(
+    spec: GraphSpec,
+    probability: torch.Tensor,
+    support: FiniteSemanticSupport,
+    rewards: torch.Tensor,
+    *,
+    ridge: float = 1.0e-3,
+    minimum_probability: float = 1.0e-8,
+    balance_active_rows: bool = False,
+    reward_rate: float | torch.Tensor = 1.0,
+) -> AnalyticRouteTiltTeacher:
+    """Fit edge scores to the exact reward tilt of complete decoder fibers.
+
+    For route ``C_i`` the categorical score induces the joint log-rate
+
+        g_i(a) = sum_{b in A(C_i)} (a[b,C_i[b]] - E_{q_b}[a_b]).
+
+    The target ``R_i - E[R]`` is the finite-law replicator/Gibbs tilt.  This
+    retains the route-level information that is lost after compression into
+    the latent covariance ``Cov(z, R)``.
+    """
+    value = torch.as_tensor(probability).flatten()
+    reward = torch.as_tensor(rewards, dtype=value.dtype, device=value.device).flatten()
+    _state, route_weight = finite_support_semantic_state(spec, value, support)
+    if len(reward) != len(route_weight):
+        raise ValueError("one reward is required per complete support route")
+    choices = support.choices.to(value.device)
+    active = support.active_rows.to(value.device)
+    incidence = torch.zeros(
+        len(choices), spec.num_edges, dtype=value.dtype, device=value.device,
+    )
+    for row in range(spec.num_rows):
+        used = active[:, row]
+        if not bool(used.any()):
+            continue
+        begin, end = int(spec.row_ptr[row]), int(spec.row_ptr[row + 1])
+        incidence[used, begin:end] -= value[begin:end].unsqueeze(0)
+        selected = begin + choices[used, row]
+        incidence[used, selected] += 1.0
+    # Normalized route probabilities use centered log-rates.  Include this
+    # centering in the regression rather than relying on a later normalizer.
+    incidence = incidence - (route_weight[:, None] * incidence).sum(dim=0, keepdim=True)
+    expected_reward = (route_weight * reward).sum()
+    rate = torch.as_tensor(reward_rate, dtype=value.dtype, device=value.device)
+    advantage = rate * (reward - expected_reward)
+    penalty = value.clamp_min(float(minimum_probability))
+    inv_penalty = penalty.reciprocal()
+    sqrt_weight = route_weight.clamp_min(0.0).sqrt()
+    if not balance_active_rows:
+        design = sqrt_weight[:, None] * incidence
+        target = sqrt_weight * advantage
+        dual_gram = (design * inv_penalty.unsqueeze(0)) @ design.transpose(0, 1)
+        eye = torch.eye(len(choices), dtype=value.dtype, device=value.device)
+        system = dual_gram + float(ridge) * eye
+        coefficient = torch.linalg.solve(system, target)
+        score = inv_penalty * (design.transpose(0, 1) @ coefficient)
+        singular = torch.linalg.svdvals(system)
+    else:
+        # Choose a decoder-coherent connection: each active categorical
+        # decision receives an equal share of its complete route's requested
+        # log-rate.  Rows remain independent in the solve, while shared edges
+        # pool evidence across every sampled route.
+        score = torch.zeros_like(value)
+        singular_rows = []
+        active_count = active.sum(dim=1).to(value.dtype).clamp_min(1.0)
+        for row in range(spec.num_rows):
+            used = active[:, row]
+            if not bool(used.any()):
+                continue
+            begin, end = int(spec.row_ptr[row]), int(spec.row_ptr[row + 1])
+            local_q = value[begin:end]
+            local_design = -local_q.unsqueeze(0).expand(int(used.sum()), -1).clone()
+            local_choice = choices[used, row]
+            local_design[torch.arange(len(local_choice), device=value.device), local_choice] += 1.0
+            local_weight = route_weight[used]
+            local_target = advantage[used] / active_count[used]
+            sqrt_local = local_weight.clamp_min(0.0).sqrt()
+            design = sqrt_local[:, None] * local_design
+            target = sqrt_local * local_target
+            local_penalty = local_q.clamp_min(float(minimum_probability))
+            inv_local = local_penalty.reciprocal()
+            system = (
+                (design * inv_local.unsqueeze(0)) @ design.transpose(0, 1)
+                + float(ridge) * torch.eye(
+                    len(design), dtype=value.dtype, device=value.device,
+                )
+            )
+            coefficient = torch.linalg.solve(system, target)
+            score[begin:end] = inv_local * (design.transpose(0, 1) @ coefficient)
+            singular_rows.append(torch.linalg.svdvals(system))
+        singular = torch.cat(singular_rows) if singular_rows else value.new_ones(1)
+    edge_row = torch.repeat_interleave(
+        torch.arange(spec.num_rows, device=value.device),
+        spec.row_ptr[1:].to(value.device) - spec.row_ptr[:-1].to(value.device),
+    )
+    row_mean = torch.zeros(spec.num_rows, dtype=value.dtype, device=value.device)
+    row_mean.index_add_(0, edge_row, value * score)
+    score = score - row_mean[edge_row]
+    probability_velocity = value * score
+    route_rate = incidence @ score
+    error = route_rate - advantage
+    weighted_rmse = (route_weight * error.square()).sum().sqrt()
+    rate_cosine = torch.nn.functional.cosine_similarity(
+        (sqrt_weight * route_rate).unsqueeze(0),
+        (sqrt_weight * advantage).unsqueeze(0),
+    ).squeeze(0)
+    expected_reward_derivative = (
+        route_weight * (reward - expected_reward) * route_rate
+    ).sum()
+    condition = singular.max() / singular.min().clamp_min(1.0e-12)
+    return AnalyticRouteTiltTeacher(
+        score=score,
+        probability_velocity=probability_velocity,
+        route_log_rate=route_rate,
+        target_advantage=advantage,
+        route_weights=route_weight,
+        weighted_rmse=weighted_rmse,
+        rate_cosine=rate_cosine,
+        expected_reward_derivative=expected_reward_derivative,
+        condition_number=condition,
     )
 
 
@@ -542,8 +867,12 @@ def semantic_projection_loss(
 
 
 __all__ = [
+    "AnalyticRouteTiltTeacher",
+    "AnalyticScoreTeacher",
     "AnalyticSemanticMirror",
     "CoherentSemanticDeparture",
+    "analytic_route_tilt_teacher",
+    "analytic_score_teacher",
     "analytic_semantic_mirror_score",
     "coherent_semantic_departure_score",
     "FiniteSemanticSupport",

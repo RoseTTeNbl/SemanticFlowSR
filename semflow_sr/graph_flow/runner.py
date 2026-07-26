@@ -170,6 +170,111 @@ def _select_distinct_family_modes(family, count: int):
     return tuple(candidates[index] for index in selected)
 
 
+def _merge_reference_endpoint_families(
+    anchors,
+    expansions,
+    *,
+    maximum_modes: int,
+):
+    """Merge reliable anchors and train-only proposals by complete route.
+
+    Equivalent GT fibers intentionally remain distinct: they teach different
+    graph realizations of the same function.  Only identical active routes are
+    duplicates.  Expansion candidates never displace an anchor.
+    """
+    unique = {}
+    for candidate in (*tuple(anchors), *tuple(expansions)):
+        unique.setdefault(_active_route_signature(candidate), candidate)
+    family = tuple(unique.values())
+    if len(family) <= int(maximum_modes):
+        return family
+    return _select_distinct_family_modes(family, int(maximum_modes))
+
+
+def _augment_reference_endpoint_families(caches, cfg: dict) -> dict:
+    """Attach optional train-only solver modes to GT reference families."""
+    reference_cfg = cfg.get("reference", {})
+    cache_values = reference_cfg.get("endpoint_expansion_caches", ())
+    if isinstance(cache_values, (str, Path)):
+        cache_values = [cache_values]
+    paths = [Path(str(value)) for value in cache_values if str(value).strip()]
+    if not paths:
+        return {
+            "enabled": False,
+            "task_count": len(caches),
+            "usable_task_count": sum(bool(cache.bootstrap_family) for cache in caches),
+        }
+    from .mainline.endpoint_population import compile_endpoint_family, load_endpoint_cache
+
+    records = {}
+    for path in paths:
+        if not path.exists():
+            raise FileNotFoundError(f"reference endpoint expansion cache not found: {path}")
+        records.update(load_endpoint_cache(path))
+    minimum_r2 = float(reference_cfg.get("endpoint_expansion_minimum_r2", 0.95))
+    expansion_modes = int(reference_cfg.get("endpoint_expansion_max_modes", 2))
+    maximum_modes = int(reference_cfg.get("endpoint_family_max_modes", 6))
+    minimum_modes = max(int(reference_cfg.get("endpoint_family_min_modes", 1)), 1)
+    allowed_roles = set(reference_cfg.get(
+        "endpoint_expansion_roles", ("reaction_train", "reference_train"),
+    ))
+    graph_cfg = cfg.get("graph", {})
+    compiled_tasks = 0
+    expanded_tasks = 0
+    usable_tasks = 0
+    missing_tasks = 0
+    rejected_role = 0
+    family_sizes = []
+    for cache in caches:
+        anchors = tuple(cache.bootstrap_family or ())
+        payload = records.get(str(cache.task_id))
+        expansions = ()
+        if payload is None:
+            missing_tasks += 1
+        elif str(payload.get("solver_role", "")) not in allowed_roles:
+            rejected_role += 1
+        else:
+            spec = build_graph_spec(int(cache.num_vars), **graph_cfg)
+            expansions = compile_endpoint_family(
+                spec, payload, cache.x, cache.y,
+                minimum_r2=minimum_r2,
+                max_modes=expansion_modes,
+            )
+            compiled_tasks += int(bool(expansions))
+        family = _merge_reference_endpoint_families(
+            anchors, expansions, maximum_modes=maximum_modes,
+        )
+        if len(family) >= minimum_modes:
+            usable_tasks += 1
+        if len(family) > len(anchors):
+            expanded_tasks += 1
+        cache.bootstrap_family = family
+        cache.bootstrap_candidate = family[0] if family else None
+        cache.diagnostics.update({
+            "reference_anchor_count": len(anchors),
+            "reference_expansion_count": max(len(family) - len(anchors), 0),
+            "reference_family_count": len(family),
+            "reference_family_minimum_required": minimum_modes,
+        })
+        family_sizes.append(len(family))
+    return {
+        "enabled": True,
+        "paths": [str(path) for path in paths],
+        "task_count": len(caches),
+        "record_count": len(records),
+        "compiled_task_count": compiled_tasks,
+        "expanded_task_count": expanded_tasks,
+        "usable_task_count": usable_tasks,
+        "usable_task_rate": usable_tasks / max(len(caches), 1),
+        "missing_task_count": missing_tasks,
+        "rejected_role_count": rejected_role,
+        "mean_family_size": sum(family_sizes) / max(len(family_sizes), 1),
+        "minimum_r2": minimum_r2,
+        "minimum_modes": minimum_modes,
+        "maximum_modes": maximum_modes,
+    }
+
+
 def _sample_complete_family_modes(
     family,
     count: int,
@@ -400,7 +505,9 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
             objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}
         ),
     )
+    endpoint_expansion = _augment_reference_endpoint_families(train_caches, cfg)
     cache_summary = _cache_summary(train_caches)
+    cache_summary["endpoint_expansion"] = endpoint_expansion
     (diagnostics / "candidate_cache_summary.json").write_text(json.dumps(cache_summary, indent=2))
     profile = _profile(model, optimizer, train_caches, model_cfg, cfg, device)
     (diagnostics / "profile.json").write_text(json.dumps(profile, indent=2))

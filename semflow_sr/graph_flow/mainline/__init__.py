@@ -2,7 +2,7 @@
 
 The public surface is intentionally small:
 
-    reference proposal -> semantic metric -> direct semantic simplex field
+    reference proposal -> semantic metric -> analytic simplex refinement gate
 
 Older semantic-posterior/image/cooling modules remain importable only for
 isolated historical diagnostics and are not part of this mainline namespace.
@@ -26,8 +26,6 @@ from .reference import (
     train_gt_reference,
     train_reference,
 )
-from .latent_reference import train_latent_pushforward_reference
-from .route_mixture import train_route_mixture_semantic_gate
 from .semantic_metric import (
     SemanticMetricConfig,
     SemanticMetricEncoder,
@@ -45,29 +43,10 @@ from .semantic_refinement import (
     semantic_reward_endpoint_flow,
     trust_region_velocity,
 )
-from .semantic_field import (
-    DirectSemanticFieldConfig,
-    DirectSemanticFieldLoss,
-    DirectSemanticSimplexField,
-    TaskLocalEdgeAdapter,
-    direct_semantic_field_loss,
-)
-from .latent_task_adaptation import (
-    LatentTaskAdaptationConfig,
-    LatentTaskAdaptationResult,
-    adapt_task_latent_field,
-)
-from .semantic_field_training import load_semantic_field, train_semantic_field
 from .support_search import RewardSupportBank, batch_affine_fitted_r2, search_reference_support
 
 __all__ = [
     "ConditionalReferenceField",
-    "DirectSemanticFieldConfig",
-    "DirectSemanticFieldLoss",
-    "DirectSemanticSimplexField",
-    "LatentTaskAdaptationConfig",
-    "LatentTaskAdaptationResult",
-    "TaskLocalEdgeAdapter",
     "TaskSemanticCoordinate",
     "FiniteSemanticSupport",
     "GibbsEndpointLaw",
@@ -78,18 +57,15 @@ __all__ = [
     "SemanticEndpointFlow",
     "SupportSelection",
     "batch_affine_fitted_r2",
-    "adapt_task_latent_field",
     "canonicalize_function_curve",
     "compile_endpoint_family",
     "correlation_semantic_distance",
     "effective_sample_size_ratio",
     "ess_controlled_gibbs_law",
     "finite_support_semantic_state",
-    "direct_semantic_field_loss",
     "load_endpoint_cache",
     "load_reference_checkpoint",
     "load_semantic_metric",
-    "load_semantic_field",
     "load_task_caches",
     "load_training_caches",
     "rollout_task_endpoint",
@@ -100,9 +76,6 @@ __all__ = [
     "task_semantic_coordinate",
     "train_gt_reference",
     "train_reference",
-    "train_latent_pushforward_reference",
-    "train_route_mixture_semantic_gate",
     "train_semantic_metric",
-    "train_semantic_field",
     "trust_region_velocity",
 ]

@@ -1,0 +1,166 @@
+seed: 20260726
+run_tag: exchange_reference_v2_stage0
+cache_tag: gt_exchange_reference_v2
+cache_root: data/cache/graph_flow
+results_root: results/graph_flow/v3
+
+objective:
+  name: rlfm
+
+runtime:
+  device: cuda
+  torch_num_threads: 4
+  profile_steps: 2
+  profile_step_p95_limit: 60.0
+
+data:
+  root: data/generated/symbolicgpt_depthbalanced_2000_200_200
+  train_count: 2000
+  val_count: 200
+  test_count: 200
+  train_limit: 1600
+  test_limit: 200
+  num_vars_min: 1
+  num_vars_max: 5
+  num_points: 100
+  max_depth: 4
+  depth_balanced: true
+  seed: 20260718
+
+graph:
+  num_layers: 5
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+
+model:
+  hidden: 128
+  probe_count: 8
+  message_layers: 4
+  max_layers: 8
+  reachability_gate: false
+  reachability_feature: true
+  reachability_floor: 0.15
+  semantic_probability_threshold: 0.0001
+
+reference:
+  candidate_count: 32
+  candidate_sampler: structured
+  gt_family_size: 8
+  gt_min_fitted_r2: 0.999
+  training_family_modes: 1
+  training_endpoint_law: canonical_causal
+  training_bridge: causal_top_down
+  endpoint_epsilon: 0.20
+  shared_bank_size: 32
+  shared_bank_seed: 20260718
+  endpoint_expansion_caches:
+    - data/solver_cache/train_gplearn_noconst4x250_1600
+  endpoint_expansion_roles: [reaction_train, reference_train]
+  endpoint_expansion_minimum_r2: 0.95
+  endpoint_expansion_max_modes: 2
+  endpoint_family_min_modes: 1
+  endpoint_family_max_modes: 6
+
+# Stage 0 is the retained canonical GT causal bridge. For Stage-1-only runs,
+# pass the promoted 1600-task checkpoint explicitly with --stage0-checkpoint.
+train:
+  epochs: 20
+  warm_start_epochs: 20
+  task_batch_size: 8
+  task_microbatch_size: 4
+  sources_per_task: 4
+  task_sampling: gt_structure_balanced
+  lr: 0.0001
+  grad_clip: 1.0
+  checkpoint_every: 1
+  retain_epoch_checkpoints: true
+  promote_best_checkpoint: true
+  active_risk: layer_balanced
+  inactive_weight: 1.0
+  condition_margin: 0.15
+  condition_margin_weight: 0.0
+  condition_diagnostic: true
+  time_strata:
+    - [0.0, 0.0]
+    - [0.01, 0.10]
+    - [0.10, 0.25]
+    - [0.25, 0.50]
+    - [0.50, 0.75]
+    - [0.75, 0.95]
+  source_time_mass: 0.15
+  low_time_mass: 0.25
+  low_time_max: 0.10
+  time_curriculum: []
+  include_bootstrap_in_posterior: false
+  reject_after_epoch: 4
+
+reference_stage:
+  algorithm: robust_endpoint_bridge
+  epochs: 20
+  run_tag: exchange_reference_v2_stage0
+  results_root: results/graph_flow/v3
+
+# Stage 1: the same velocity network is trained on a fixed per-task
+# GT+fresh-GP semantic chart. Exact finite-bank pushforward supplies the
+# latent exchange loss; no second velocity or inverse Jacobian is introduced.
+on_policy_reference_stage:
+  algorithm: analytic_exchange_reference
+  split: train
+  run_tag: exchange_reference_v2_stage1
+  results_root: results/graph_flow/v3
+  semantic_checkpoint: results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt
+  train_mode: correction_head
+  correction_kind: support_edge_mlp
+  correction_gain: 1.0
+  residual_cap: 0.5
+  require_support_conditioning: true
+  support_length_normalize: true
+  support_source: bootstrap_gp
+  target_mode: analytic_target
+  phi_estimator: bank
+  exchange_estimator: analytic_bank
+
+  steps: 3000
+  task_batch_size: 8
+  lr: 0.00005
+  weight_decay: 0.00001
+  grad_clip: 1.0
+  rollout_steps: 8
+  minimum_state_time: 0.05
+  maximum_state_time: 0.90
+  on_policy_fraction: 0.25
+  exchange_weight_start_step: 0
+  exchange_weight_ramp_steps: 500
+  exchange_weight_max: 0.60
+  bridge_assignment_block_steps: 200
+  bridge_endpoint_epsilon: 0.20
+  bridge_minimum_r2: 0.90
+  bridge_inactive_weight: 1.0
+  inactive_weight: 0.02
+
+  max_support_modes: 32
+  semantic_preselection_modes: 96
+  semantic_diversity_bank: true
+  semantic_diversity_cosine_threshold: 0.95
+  minimum_chart_r2: -1.0
+  target_ess_ratio: 0.50
+  beta_max: 64.0
+  minimum_bank_ess_fraction: 0.05
+  minimum_bank_semantic_variance: 0.01
+  route_log_rate_clip: 10.0
+  minimum_log_rate_variance: 0.000001
+  target_norm_min: 0.05
+
+  gp_candidate_count: 16
+  gp_restarts: 1
+  gp_generations: 2
+  gp_population_size: 64
+  gp_programs_per_restart: 32
+
+  checkpoint_every: 100
+  log_every: 20
+  validation_tasks: 8
+  validation_particles: 32
+  validation_ode_steps: 16
+  gate_task_success: 0.50
+  gate_population_success: 0.10
+  gate_valid_rate: 0.90

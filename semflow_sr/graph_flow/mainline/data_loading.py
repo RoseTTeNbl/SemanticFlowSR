@@ -9,6 +9,8 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
+import torch
+
 
 def _load_materialized_formula_tasks(data_cfg: dict, split: str):
     """Load the fixed Nguyen/Jin/Constant/Livermore formula suites.
@@ -60,9 +62,26 @@ def load_task_caches(
         tasks = _load_materialized_formula_tasks(data_cfg, str(split))
     else:
         dataset_root = _ensure_dataset(data_cfg)
+        requested_limit = (
+            limit
+            if limit is not None
+            else data_cfg.get(
+                "train_limit" if str(split) == "train" else "test_limit"
+            )
+        )
+        # The cache builder applies the exact post-validation limit below.
+        # Reading a modest prefix here prevents an 8-task diagnostic from
+        # deserializing the entire 2000-task corpus first, while leaving room
+        # for invalid formulas to be filtered out.
+        load_limit = (
+            None if requested_limit is None else max(
+                int(requested_limit) * 2, int(requested_limit) + 32,
+            )
+        )
         tasks = load_symbolicgpt_subset_tasks(
             dataset_root,
             splits=(str(split),),
+            limit=load_limit,
             rng=random.Random(seed),
         )
     cache_root = Path(cfg.get("cache_root", "data/cache/graph_flow")) / str(
@@ -84,6 +103,13 @@ def load_task_caches(
         ),
         allow_gt_bootstrap=allow_gt_bootstrap,
     )
+    # Evaluation adapters need noisy-train/clean-test separation. Keep the
+    # held-out tensors out of the serialized training cache and attach them to
+    # the in-memory cache returned for this run.
+    selected_tasks = tasks if limit is None else tasks[: int(limit)]
+    for cache, task in zip(caches, selected_tasks):
+        cache.eval_x = torch.tensor(task.X_test, dtype=torch.float32)
+        cache.eval_y = torch.tensor(task.y_test, dtype=torch.float32)
     return seed, device, dataset_root, caches
 
 

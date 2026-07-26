@@ -29,8 +29,8 @@ reference_stage:
 route_mixture_stage:
   split: test
   # The loader retains the first 122 tasks and the validation slice takes its
-  # last item, giving symbolicgpt_subset/test/task_000121 deterministically.
-  task_limit: 122
+  # last item, giving symbolicgpt_subset/test/task_000113 deterministically.
+  task_limit: 114
   validation_tasks: 1
   record_trajectory: true
   support_source: gt_free_fast_gp_reference_cem
@@ -38,8 +38,13 @@ route_mixture_stage:
   reference_checkpoint: results/graph_flow/reference/gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt
   solver_cache: data/solver_cache/test_gplearn_noconst4x250
   results_root: results/graph_flow/visualizations
-  run_tag: route_mixture_task121_trajectory
+  run_tag: route_mixture_task113_trajectory
   target_law: reward_gibbs
+  mixture_particles: 32
+  source_basin_mass: 0.15
+  uniform_exploration_particles: 0
+  source_prior_ess_ratio: 0.35
+  particle_logit_noise: 1.00
   target_ess_ratio: 0.50
   beta_max: 64.0
   rollout_steps: 8

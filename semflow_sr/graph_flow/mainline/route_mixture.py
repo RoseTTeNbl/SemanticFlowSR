@@ -15,8 +15,8 @@ import time
 import torch
 
 from ..data import endpoint_for_candidate, evaluate_candidate, sample_sources
-from ..executor import decode_choices, execute_hard_choice_batch
-from ..spec import GraphSpec
+from ..executor import decode_choices, decode_graph, execute_hard_choice_batch
+from ..spec import GraphSpec, GraphState
 from ..spec import build_graph_spec, uniform_edge_prob
 from .data_loading import load_task_caches
 from .endpoint_population import (
@@ -30,16 +30,6 @@ from .semantic_refinement import FiniteSemanticSupport
 from .semantic_metric_training import load_semantic_metric
 from .reference import load_reference_checkpoint, rollout_task_endpoint
 from .support_search import search_reference_support
-
-
-@dataclass(frozen=True)
-class RouteMixtureStep:
-    weight: torch.Tensor
-    state: torch.Tensor
-    target_velocity: torch.Tensor
-    score: torch.Tensor
-    induced_velocity: torch.Tensor
-    trust_scale: torch.Tensor
 
 
 @dataclass(frozen=True)
@@ -93,6 +83,7 @@ def particle_route_priors(
     basin_mass: float = 0.25,
     uniform_particles: int = 0,
     target_ess_ratio: float | None = None,
+    particle_logit_noise: float = 0.0,
     minimum: float = 1.0e-8,
 ) -> ParticleRoutePriors:
     """Build diverse, source-aware complete-route priors.
@@ -136,6 +127,11 @@ def particle_route_priors(
                 trial = trial * 0.75
             scaled[particle] = trial
     base_weight = torch.softmax(scaled, dim=1)
+    if float(particle_logit_noise) > 0.0 and count > 1:
+        # Reward-blind source diversification.  This samples nearby source
+        # basins before the reward tilt; it is not a route target or planner.
+        noise = torch.randn_like(scaled) * float(particle_logit_noise)
+        base_weight = torch.softmax(scaled + noise, dim=1)
     uniform_count = min(max(int(uniform_particles), 0), count)
     if uniform_count:
         base_weight[:uniform_count] = 1.0 / float(route_count)
@@ -180,6 +176,35 @@ def reward_tilted_route_weights(
         raise ValueError("reward count does not match route prior")
     amount = torch.as_tensor(beta, device=base.device, dtype=base.dtype)
     return torch.softmax(base.clamp_min(1.0e-30).log() + amount * value.unsqueeze(0), dim=1)
+
+
+def analytic_projective_route_scores(
+    support: FiniteSemanticSupport,
+    target: torch.Tensor,
+) -> torch.Tensor:
+    """Approximate affine-fitted R2 from the shared projective coordinate.
+
+    Before JL compression, the inner product of two unit projective curve
+    features is their squared correlation.  Cosine normalization removes the
+    small fixed-projection norm distortion while preserving that ordering.
+    """
+    embedding = torch.as_tensor(support.embeddings)
+    goal = torch.as_tensor(target, device=embedding.device, dtype=embedding.dtype)
+    return torch.nn.functional.cosine_similarity(
+        embedding, goal.unsqueeze(0), dim=1, eps=1.0e-8,
+    )
+
+
+def _finite_pearson(left: torch.Tensor, right: torch.Tensor) -> float | None:
+    x = torch.as_tensor(left).float().flatten()
+    y = torch.as_tensor(right).float().flatten()
+    mask = torch.isfinite(x) & torch.isfinite(y)
+    x, y = x[mask], y[mask]
+    if len(x) < 2:
+        return None
+    x, y = x - x.mean(), y - y.mean()
+    denominator = x.norm() * y.norm()
+    return None if float(denominator) <= 1.0e-12 else float((x * y).sum() / denominator)
 
 
 def particle_reward_tilt_betas(
@@ -299,52 +324,6 @@ def route_mixture_edge_marginals(
         active_mass = value[used].sum()
         result[begin:end] += (1.0 - active_mass) * fallback[begin:end]
     return result
-
-
-def route_mixture_mirror_step(
-    support: FiniteSemanticSupport,
-    weight: torch.Tensor,
-    target: torch.Tensor,
-    t: float,
-    *,
-    dt: float,
-    terminal_epsilon: float = 0.05,
-    maximum_logit_step: float = 0.75,
-    temperature: float = 1.0,
-) -> RouteMixtureStep:
-    """Take one bounded replicator step in complete-route mixture space.
-
-    The exact route score is ``<z_i - Phi(w), u>``.  Its induced semantic
-    velocity is the route-embedding covariance applied to ``u``; no inverse or
-    endpoint id is used.  Bounding happens directly in route-logit space.
-    """
-    embedding = torch.as_tensor(support.embeddings)
-    value = normalize_route_weights(
-        weight, len(embedding), device=embedding.device, dtype=embedding.dtype,
-    )
-    goal = torch.as_tensor(target, dtype=embedding.dtype, device=embedding.device).flatten()
-    if int(goal.numel()) != int(embedding.shape[1]):
-        raise ValueError("route mixture target dimension does not match support embeddings")
-    state = (value[:, None] * embedding).sum(dim=0)
-    target_velocity = (goal - state) / max(1.0 - float(t), float(terminal_epsilon))
-    centered = embedding - state.unsqueeze(0)
-    raw_score = float(temperature) * (centered * target_velocity.unsqueeze(0)).sum(dim=1)
-    score = raw_score - (value * raw_score).sum()
-    scale = (
-        float(maximum_logit_step) / (float(dt) * score.abs().max()).clamp_min(1.0e-12)
-    ).clamp_max(1.0)
-    bounded_score = scale * score
-    velocity = value * bounded_score
-    induced = (velocity[:, None] * centered).sum(dim=0)
-    updated = torch.softmax(value.clamp_min(1.0e-30).log() + float(dt) * bounded_score, dim=0)
-    return RouteMixtureStep(
-        weight=updated,
-        state=state,
-        target_velocity=target_velocity,
-        score=bounded_score,
-        induced_velocity=induced,
-        trust_scale=scale,
-    )
 
 
 def _known_task_support(cache, spec, metric, stage, generator, device):
@@ -552,6 +531,28 @@ def _evaluate_route(spec, support, index, cache):
     )
 
 
+def _candidate_fiber_key(candidate) -> tuple[tuple[int, int], ...]:
+    return tuple(
+        (int(row), int(candidate.choices[row])) for row in candidate.active_rows
+    )
+
+
+def _support_fiber_keys(support: FiniteSemanticSupport) -> set[tuple[tuple[int, int], ...]]:
+    return {
+        _fiber_key(choices, active)
+        for choices, active in zip(
+            support.choices.detach().cpu(), support.active_rows.detach().cpu(),
+        )
+    }
+
+
+def _evaluate_probability(spec, probability, cache):
+    state = GraphState(spec, torch.as_tensor(probability).detach().cpu())
+    return evaluate_candidate(
+        decode_graph(state), spec, cache.x, cache.y, coefficient_steps=12,
+    )
+
+
 def _rollout_route_particles(
     support: FiniteSemanticSupport,
     initial_weight: torch.Tensor,
@@ -575,7 +576,7 @@ def _rollout_route_particles(
     gibbs_base_ess_ratio = None
     gibbs_beta_particles = None
     gibbs_ess_ratio_particles = None
-    if target_law == "reward_gibbs":
+    if target_law in {"reward_gibbs", "analytic_projective"}:
         if reward is None:
             raise ValueError("reward-Gibbs route flow requires evaluated support")
         # Each source particle has a different complete-route prior.  The
@@ -642,39 +643,6 @@ def _rollout_route_particles(
             ]
             gibbs_ess_ratio = float(sum(gibbs_ess_ratio_particles) / len(gibbs_ess_ratio_particles))
             weight = next_weight
-    else:
-        for step_index in range(rollout_steps):
-            t = float(step_index) * dt
-            next_rows = []
-            for particle in range(len(weight)):
-                step = route_mixture_mirror_step(
-                    support, weight[particle], target, t, dt=dt,
-                    terminal_epsilon=float(stage.get("terminal_epsilon", 0.05)),
-                    maximum_logit_step=float(stage.get("maximum_logit_step", 0.75)),
-                    temperature=float(stage.get("temperature", 1.0)),
-                )
-                curves[particle].append({
-                    "step": step_index,
-                    "relative_error": float(
-                        (step.induced_velocity - step.target_velocity).square().sum()
-                        / step.target_velocity.square().sum().clamp_min(1.0e-12)
-                    ),
-                    "cosine": float(torch.nn.functional.cosine_similarity(
-                        step.induced_velocity, step.target_velocity, dim=0,
-                    )),
-                    "trust_scale": float(step.trust_scale),
-                    "maximum_route_mass": float(weight[particle].max()),
-                    "route_entropy": float(-(
-                        weight[particle] * weight[particle].clamp_min(1.0e-12).log()
-                    ).sum()),
-                    "latent_distance": float((target - step.state).norm()),
-                    **({
-                        "route_weights": weight[particle].detach().cpu().tolist(),
-                        "latent_state": step.state.detach().cpu().tolist(),
-                    } if record_trajectory else {}),
-                })
-                next_rows.append(step.weight)
-            weight = torch.stack(next_rows)
     return (
         weight, curves, gibbs_beta, gibbs_ess_ratio,
         gibbs_beta_particles, gibbs_ess_ratio_particles,
@@ -757,6 +725,7 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
             basin_mass=float(stage.get("source_basin_mass", 0.0)),
             uniform_particles=int(stage.get("uniform_exploration_particles", 0)),
             target_ess_ratio=stage.get("source_prior_ess_ratio"),
+            particle_logit_noise=float(stage.get("particle_logit_noise", 0.0)),
         )
         initial_weight = priors.weight
         initial_states = torch.stack([
@@ -777,11 +746,16 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
             initial_mass = initial_particle_mass.mean()
             family_routes = int(quality_mask.sum())
             support_best_r2 = float(reward.max())
-        target_law = str(stage.get("target_law", "direct_semantic"))
-        if target_law not in {"direct_semantic", "reward_gibbs"}:
+        target_law = str(stage.get("target_law", "analytic_projective"))
+        if target_law not in {"reward_gibbs", "analytic_projective"}:
             raise ValueError(f"unknown route-mixture target law: {target_law!r}")
         if target_law == "reward_gibbs" and support_info["rewards"] is None:
             raise ValueError("reward-Gibbs route flow requires evaluated GT-free support")
+        analytic_scores = analytic_projective_route_scores(support, target)
+        rollout_reward = (
+            analytic_scores if target_law == "analytic_projective"
+            else support_info["rewards"]
+        )
         (
             weight,
             particle_curves,
@@ -793,7 +767,7 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
         ) = _rollout_route_particles(
             support, initial_weight, target,
             target_law=target_law,
-            reward=(support_info["rewards"] if target_law == "reward_gibbs" else None),
+            reward=(rollout_reward if target_law in {"reward_gibbs", "analytic_projective"} else None),
             rollout_steps=rollout_steps,
             stage=stage,
             record_trajectory=record_trajectory,
@@ -810,16 +784,27 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
             final_particle_mass = weight[:, quality_mask].sum(dim=1)
             final_mass = final_particle_mass.mean()
         route_indices = weight.argmax(dim=1)
-        candidates = [
+        library_candidates = [
             _evaluate_route(spec, support, int(route_index), cache)
             for route_index in route_indices
+        ]
+        marginals = torch.stack([
+            route_mixture_edge_marginals(spec, support, row) for row in weight
+        ])
+        candidates = [
+            _evaluate_probability(spec, marginal, cache) for marginal in marginals
         ]
         best_particle = max(range(len(candidates)), key=lambda index: candidates[index].fitted_r2)
         route_index = int(route_indices[best_particle])
         candidate = candidates[best_particle]
-        marginals = torch.stack([
-            route_mixture_edge_marginals(spec, support, row) for row in weight
-        ])
+        library_candidate = library_candidates[best_particle]
+        support_fibers = _support_fiber_keys(support)
+        particle_off_library = [
+            _candidate_fiber_key(item) not in support_fibers for item in candidates
+        ]
+        particle_delta_support_best = [
+            float(item.fitted_r2) - float(support_best_r2) for item in candidates
+        ]
         support_examples = []
         if support_info["rewards"] is not None:
             example_count = min(4, len(support.choices))
@@ -837,6 +822,9 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
         particle_r2 = torch.tensor(
             [float(item.fitted_r2) for item in candidates], dtype=torch.float32,
         )
+        library_particle_r2 = torch.tensor(
+            [float(item.fitted_r2) for item in library_candidates], dtype=torch.float32,
+        )
         particle_success = particle_r2 > float(stage.get("success_threshold", 0.95))
         particle_expressions = [item.expression for item in candidates]
         record = {
@@ -844,6 +832,11 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
             "support_routes": len(support.choices),
             "support_source": support_info["support_source"],
             "target_law": target_law,
+            "analytic_projective_reward_correlation": (
+                None if support_info["rewards"] is None else _finite_pearson(
+                    analytic_scores, support_info["rewards"],
+                )
+            ),
             "gibbs_beta": gibbs_beta,
             "gibbs_ess_ratio": gibbs_ess_ratio,
             "gibbs_base_ess_ratio": gibbs_base_ess_ratio,
@@ -869,6 +862,17 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
             "particle_unique_expressions": int(len(set(particle_expressions))),
             "particle_fitted_r2": particle_r2.tolist(),
             "particle_expressions": particle_expressions,
+            "particle_off_library": particle_off_library,
+            "particle_off_library_rate": sum(particle_off_library) / max(len(particle_off_library), 1),
+            "particle_off_library_win_rate": sum(
+                off_library and delta > 0.0
+                for off_library, delta in zip(
+                    particle_off_library, particle_delta_support_best,
+                )
+            ) / max(len(particle_off_library), 1),
+            "particle_r2_minus_support_best": particle_delta_support_best,
+            "library_particle_fitted_r2": library_particle_r2.tolist(),
+            "library_particle_expressions": [item.expression for item in library_candidates],
             "initial_reference_best_r2": support_info["initial_reference_best_r2"],
             "solver_best_r2": support_info.get("solver_best_r2"),
             "solver_route_count": support_info.get("solver_route_count", 0),
@@ -883,6 +887,12 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
             "maximum_route_mass": float(weight.max()),
             "hard_route_index": route_index,
             "hard_route_mass": float(weight[best_particle, route_index]),
+            "library_argmax_fitted_r2": float(library_candidate.fitted_r2),
+            "library_argmax_expression": library_candidate.expression,
+            "decoded_off_library": bool(particle_off_library[best_particle]),
+            "decoded_r2_minus_support_best": float(
+                candidate.fitted_r2 - support_best_r2
+            ),
             "fitted_r2": float(candidate.fitted_r2),
             "valid": bool(candidate.valid),
             "expression": candidate.expression,
@@ -937,6 +947,32 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
         "particle_population_success": float(torch.tensor([
             value > 0.95
             for item in records for value in item["particle_fitted_r2"]
+        ], dtype=torch.float32).mean()),
+        "off_library_rate": float(torch.tensor([
+            value
+            for item in records for value in item["particle_off_library"]
+        ], dtype=torch.float32).mean()),
+        "off_library_win_rate": float(torch.tensor([
+            off_library and delta > 0.0
+            for item in records
+            for off_library, delta in zip(
+                item["particle_off_library"], item["particle_r2_minus_support_best"],
+            )
+        ], dtype=torch.float32).mean()),
+        "off_library_conditional_mean_r2": (
+            float(torch.tensor([
+                value
+                for item in records
+                for value, off_library in zip(
+                    item["particle_fitted_r2"], item["particle_off_library"],
+                ) if off_library
+            ], dtype=torch.float32).mean())
+            if any(value for item in records for value in item["particle_off_library"])
+            else None
+        ),
+        "mean_r2_minus_support_best": float(torch.tensor([
+            delta
+            for item in records for delta in item["particle_r2_minus_support_best"]
         ], dtype=torch.float32).mean()),
         "mean_source_unique_basins": float(torch.tensor([
             item["source_unique_basins"] for item in records
@@ -1011,14 +1047,13 @@ def train_route_mixture_semantic_gate(cfg: dict, *, profile_only: bool = False) 
 
 __all__ = [
     "ParticleRoutePriors",
-    "RouteMixtureStep",
+    "analytic_projective_route_scores",
     "complete_route_log_likelihood",
     "normalize_route_weights",
     "particle_route_priors",
     "particle_reward_tilt_betas",
     "reward_tilted_route_weights",
     "route_mixture_edge_marginals",
-    "route_mixture_mirror_step",
     "route_mixture_state",
     "train_route_mixture_semantic_gate",
 ]

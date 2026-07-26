@@ -1,0 +1,64 @@
+# Independent native baseline matrix with a six-hour wall-clock target.
+manifest: data/benchmark_suites/benchmark_manifest.json
+root: data/benchmark_suites
+out: results/external_baselines_medium/native
+
+suite_groups:
+  formula_dev: [nguyen, constant, livermore, jin]
+
+methods:
+  - id: SymGPT
+    role: external_comparison_native_medium
+    env: symbolicgpt-native
+    script: scripts/run_symbolicgpt_baseline.py
+    args:
+      repo_root: external/symbolicgpt
+      train_root: data/generated/symbolicgpt_large_2000_200_200
+      checkpoint: results/external_baselines_medium/checkpoints/symbolicgpt/native_medium.pt
+      train_limit: 1600
+      val_limit: 160
+      epochs: 60
+      embedding_size: 192
+      layers: 6
+      heads: 6
+      num_points: 128
+      samples: 64
+      per_task_timeout_sec: 300
+
+  - id: NeSymReS
+    role: external_comparison_official_checkpoint_medium
+    env: tpsr
+    script: scripts/run_nesymres_baseline.py
+    args:
+      repo_root: external/NeuralSymbolicRegressionThatScales
+      checkpoint: external/NeuralSymbolicRegressionThatScales/weights/10M.ckpt
+      metadata: external/NeuralSymbolicRegressionThatScales/jupyter/100M/eq_setting.json
+      beam_size: 2
+      bfgs_restarts: 1
+      max_input_points: 128
+      per_task_timeout_sec: 300
+
+  - id: HVAE
+    role: external_comparison_native_medium
+    env: hvae-native
+    script: scripts/run_hvae_baseline.py
+    args:
+      repo_root: external/HVAE
+      checkpoint_dir: results/external_baselines_medium/checkpoints/hvae
+      train_expressions: 2000
+      epochs: 5
+      latent_size: 24
+      population_size: 30
+      generations: 50
+      per_task_timeout_sec: 900
+
+  - id: NGGP
+    role: external_comparison_native_medium
+    env: nggp-native
+    script: scripts/run_nggp_baseline.py
+    args:
+      repo_root: external/deep-symbolic-optimization-pytorch
+      n_samples: 5000
+      population_size: 50
+      generations: 5
+      per_task_timeout_sec: 600

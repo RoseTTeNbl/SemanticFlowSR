@@ -7,12 +7,64 @@ for states where learning ``q -> E[f(C)]`` is unreliable.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import torch
 
 from ..executor import decode_choices, execute_hard_choice_batch
 from ..spec import GraphSpec
 from .semantic_coordinate import TaskSemanticCoordinate
 from .semantic_refinement import FiniteSemanticSupport, finite_support_semantic_state
+
+
+@dataclass(frozen=True)
+class ImportanceRouteBank:
+    choices: torch.Tensor
+    active_rows: torch.Tensor
+    base_weights: torch.Tensor
+
+
+@torch.no_grad()
+def build_importance_route_bank(
+    spec: GraphSpec,
+    proposals: torch.Tensor,
+    *,
+    samples_per_proposal: int,
+    generator: torch.Generator,
+    required_choices: torch.Tensor | None = None,
+) -> ImportanceRouteBank:
+    """Sample complete fibers with proposal-density correction."""
+    proposal = torch.as_tensor(proposals).detach().cpu()
+    if proposal.ndim != 2 or int(proposal.shape[1]) != spec.num_edges:
+        raise ValueError("semantic support proposals must have shape [K, edges]")
+    sampled = torch.cat([
+        _sample_complete_choices(
+            spec, value, int(samples_per_proposal), generator,
+        )
+        for value in proposal
+    ], dim=0)
+    if required_choices is None:
+        choices = sampled
+    else:
+        required = torch.as_tensor(required_choices, dtype=torch.long).detach().cpu()
+        if required.ndim == 1:
+            required = required.unsqueeze(0)
+        if required.ndim != 2 or int(required.shape[1]) != spec.num_rows:
+            raise ValueError("required support choices must have shape [K, rows]")
+        choices = torch.cat([sampled, required], dim=0)
+    active = _active_masks(spec, choices)
+    choices, active, multiplicity = _unique_fibers(spec, choices, active)
+    fiber_log = _fiber_log_likelihood(spec, proposal, choices, active)
+    proposal_log = torch.logsumexp(
+        fiber_log - torch.log(torch.tensor(float(len(proposal)))), dim=1,
+    )
+    inverse_log = multiplicity.log() - proposal_log
+    base_weights = (inverse_log - inverse_log.max()).exp()
+    return ImportanceRouteBank(
+        choices=choices,
+        active_rows=active,
+        base_weights=base_weights,
+    )
 
 
 def _sample_complete_choices(
@@ -105,48 +157,23 @@ def build_importance_semantic_support(
     required_choices: torch.Tensor | None = None,
 ) -> FiniteSemanticSupport:
     """Sample a reusable complete-DAG bank from an equal proposal mixture."""
-    proposal = torch.as_tensor(proposals).detach().cpu()
-    if proposal.ndim != 2 or int(proposal.shape[1]) != spec.num_edges:
-        raise ValueError("semantic support proposals must have shape [K, edges]")
-    sampled = torch.cat([
-        _sample_complete_choices(
-            spec, value, int(samples_per_proposal), generator,
-        )
-        for value in proposal
-    ], dim=0)
-    if required_choices is None:
-        choices = sampled
-    else:
-        required = torch.as_tensor(required_choices, dtype=torch.long).detach().cpu()
-        if required.ndim == 1:
-            required = required.unsqueeze(0)
-        if required.ndim != 2 or int(required.shape[1]) != spec.num_rows:
-            raise ValueError("required support choices must have shape [K, rows]")
-        # Exact complete-DAG supports are deterministic quadrature atoms.  They
-        # are still weighted by their active-fiber likelihood under the same
-        # proposal mixture; injecting them only prevents a finite random bank
-        # from accidentally omitting the route whose realization is being
-        # tested.
-        choices = torch.cat([sampled, required], dim=0)
-    active = _active_masks(spec, choices)
-    choices, active, multiplicity = _unique_fibers(spec, choices, active)
-    fiber_log = _fiber_log_likelihood(spec, proposal, choices, active)
-    proposal_log = torch.logsumexp(
-        fiber_log - torch.log(torch.tensor(float(len(proposal)))), dim=1,
+    bank = build_importance_route_bank(
+        spec, proposals, samples_per_proposal=samples_per_proposal,
+        generator=generator, required_choices=required_choices,
     )
-    # Self-normalized importance weights use p_q(C) / r(C).  A common scale is
-    # irrelevant to the normalized finite-support state, so keep weights <= 1.
-    inverse_log = multiplicity.log() - proposal_log
-    base_weights = (inverse_log - inverse_log.max()).exp()
-    if coordinate.x.device != torch.device(device):
+    # Resolve the requested device the same way a freshly created tensor does
+    # (``"cuda"`` becomes ``cuda:0``) so the guard compares the effective
+    # placement, not the un-indexed alias the caller passed in.
+    resolved_device = torch.empty(0, device=device).device
+    if coordinate.x.device != resolved_device:
         raise ValueError("support device must match its task semantic coordinate")
-    curves = execute_hard_choice_batch(spec, choices.to(device), coordinate.x)
+    curves = execute_hard_choice_batch(spec, bank.choices.to(device), coordinate.x)
     embeddings = coordinate.embed(curves)
     return FiniteSemanticSupport(
-        choices=choices.to(device),
-        active_rows=active.to(device),
+        choices=bank.choices.to(device),
+        active_rows=bank.active_rows.to(device),
         embeddings=embeddings,
-        base_weights=base_weights.to(device=device, dtype=embeddings.dtype),
+        base_weights=bank.base_weights.to(device=device, dtype=embeddings.dtype),
         length_normalize=False,
     )
 
@@ -165,6 +192,8 @@ def importance_support_state(
 
 
 __all__ = [
+    "ImportanceRouteBank",
+    "build_importance_route_bank",
     "build_importance_semantic_support",
     "importance_support_state",
 ]

@@ -56,8 +56,11 @@ from semflow_sr.graph_flow.mainline.reference import (
 from semflow_sr.graph_flow.mainline.semantic_field_training import load_semantic_field
 from semflow_sr.graph_flow.mainline.semantic_field import direct_semantic_field_loss
 from semflow_sr.graph_flow.mainline.latent_task_adaptation import (
+    AnnealedLatentConditionalFlow,
     LatentTaskAdaptationConfig,
     adapt_task_latent_field,
+    estimate_empirical_latent_flows,
+    semantic_conditioned_velocity,
 )
 from semflow_sr.graph_flow.mainline.semantic_metric_training import load_semantic_metric
 from semflow_sr.graph_flow.mainline.semantic_refinement import (
@@ -224,6 +227,9 @@ def _latent_rollout(
     terminal_epsilon,
     device,
     task_adapter=None,
+    latent_flow=None,
+    chart_refresh=None,
+    chart_refresh_every=0,
 ):
     count = len(initial_probability)
     batch = pack_graphs([spec] * count, device=device)
@@ -244,7 +250,11 @@ def _latent_rollout(
         "minimum_ess_ratio": 1.0,
         "mean_initial_distance": 0.0,
         "trajectory": [],
+        "chart_refresh": [],
     }
+    active_support = support
+    active_flow = latent_flow
+    active_target = target
 
     def state_terms(state, t):
         probability = state.square().reshape(count, spec.num_edges)
@@ -253,18 +263,21 @@ def _latent_rollout(
         ess_rows = []
         for particle in range(count):
             current, _weight, ess = importance_support_state(
-                spec, probability[particle], support,
+                spec, probability[particle], active_support,
             )
             current_rows.append(current)
             ess_rows.append(float(ess))
         current = torch.stack(current_rows)
         time = torch.full((count,), float(t), dtype=state.dtype, device=device)
         semantic_velocity = (
-            target - current
-        ) / (1.0 - time[:, None]).clamp_min(float(terminal_epsilon))
+            active_flow.velocity(current, time)
+            if active_flow is not None else
+            (active_target - current)
+            / (1.0 - time[:, None]).clamp_min(float(terminal_epsilon))
+        )
         for particle in range(count):
             consequence_rows.append(support_edge_consequence_features(
-                spec, probability[particle], support, semantic_velocity[particle],
+                spec, probability[particle], active_support, semantic_velocity[particle],
             ))
         diagnostic["minimum_ess_ratio"] = min(
             diagnostic["minimum_ess_ratio"], min(ess_rows),
@@ -277,12 +290,14 @@ def _latent_rollout(
         local_time = torch.full(
             (count,), float(t), dtype=state.dtype, device=device,
         )
-        return field.forward_sphere(
+        return semantic_conditioned_velocity(
+            field,
             batch,
             state,
             context,
             semantic_velocity,
             local_time,
+            tuple(active_support for _ in range(count)),
             current_semantic=current,
             edge_consequence=consequence,
             task_adapter=task_adapter,
@@ -290,11 +305,11 @@ def _latent_rollout(
 
     initial_probability = sphere.square().reshape(count, spec.num_edges)
     initial_state = torch.stack([
-        importance_support_state(spec, value, support)[0]
+        importance_support_state(spec, value, active_support)[0]
         for value in initial_probability
     ])
     diagnostic["mean_initial_distance"] = float(
-        (target - initial_state).square().sum(dim=1).sqrt().mean()
+        (active_target - initial_state).square().sum(dim=1).sqrt().mean()
     )
     start_time = float(start_time)
     end_time = float(end_time)
@@ -303,14 +318,37 @@ def _latent_rollout(
     dt = (end_time - start_time) / max(int(steps), 1)
     for step in range(int(steps)):
         step_time = start_time + step * dt
+        if (
+            chart_refresh is not None
+            and int(chart_refresh_every) > 0
+            and step > 0
+            and step % int(chart_refresh_every) == 0
+        ):
+            refreshed = chart_refresh(
+                sphere.square().reshape(count, spec.num_edges).detach().cpu(),
+                step, step_time,
+            )
+            active_support, active_flow, active_target = refreshed
+            active_target = torch.as_tensor(
+                active_target, dtype=sphere.dtype, device=device,
+            )
+            if active_target.ndim == 1:
+                active_target = active_target.unsqueeze(0).expand(count, -1)
+            diagnostic["chart_refresh"].append({
+                "step": step,
+                "time": float(step_time),
+                "support_size": int(len(active_support.choices)),
+            })
         current, target_velocity, consequence, ess_rows = state_terms(
             sphere, step_time,
         )
         time = torch.full(
             (count,), float(step_time), dtype=sphere.dtype, device=device,
         )
-        simplex_velocity = field.forward_sphere(
+        simplex_velocity = semantic_conditioned_velocity(
+            field,
             batch, sphere, context, target_velocity, time,
+            tuple(active_support for _ in range(count)),
             current_semantic=current, edge_consequence=consequence,
             task_adapter=task_adapter,
         )
@@ -326,7 +364,7 @@ def _latent_rollout(
         )
         next_probability = next_sphere.square().reshape(count, spec.num_edges)
         next_state = torch.stack([
-            importance_support_state(spec, value, support)[0]
+            importance_support_state(spec, value, active_support)[0]
             for value in next_probability
         ])
         actual_velocity = (next_state - current) / float(dt)
@@ -349,25 +387,25 @@ def _latent_rollout(
             "mean_ess_ratio": float(torch.tensor(ess_rows).mean()),
             "minimum_ess_ratio": float(min(ess_rows)),
             "distance_before": float(
-                (target - current).square().sum(dim=1).sqrt().mean()
+                (active_target - current).square().sum(dim=1).sqrt().mean()
             ),
             "distance_after": float(
-                (target - next_state).square().sum(dim=1).sqrt().mean()
+                (active_target - next_state).square().sum(dim=1).sqrt().mean()
             ),
         })
         sphere = next_sphere
     probability = sphere_to_probability(batch, sphere).reshape(count, spec.num_edges)
     final_state = torch.stack([
-        importance_support_state(spec, value, support)[0]
+        importance_support_state(spec, value, active_support)[0]
         for value in probability
     ])
     diagnostic.update({
         "mean_final_distance": float(
-            (target - final_state).square().sum(dim=1).sqrt().mean()
+            (active_target - final_state).square().sum(dim=1).sqrt().mean()
         ),
         "semantic_distance_reduction": float(
             (target - initial_state).square().sum(dim=1).sqrt().mean()
-            - (target - final_state).square().sum(dim=1).sqrt().mean()
+            - (active_target - final_state).square().sum(dim=1).sqrt().mean()
         ),
     })
     return probability.cpu(), diagnostic
@@ -526,11 +564,17 @@ def run(args):
         limit=int(args.task_offset) + int(args.task_limit),
         allow_gt_bootstrap=bool(args.controlled_support),
     )
+    torch.manual_seed(int(seed))
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(int(seed))
     caches = caches[int(args.task_offset):]
     reference = load_reference_checkpoint(args.reference, device)
     metric, _metric_payload = load_semantic_metric(args.semantic_metric, device)
     field, field_payload = load_semantic_field(args.latent_field, device)
-    if field_payload.get("algorithm") != "latent_pushforward_reference":
+    if field_payload.get("algorithm") not in {
+        "latent_pushforward_reference",
+        "on_policy_semantic_mirror_reference",
+    }:
         raise ValueError("the supplied field is not a latent-pushforward reference")
     gp_records = load_endpoint_cache(args.gp_cache) if args.gp_cache else {}
     graph_cfg = cfg.get("graph", {})
@@ -675,26 +719,32 @@ def run(args):
                 float(item.fitted_r2) for item in support_union
             ], dtype=stochastic_chart.embeddings.dtype, device=device)
             deployment_seed = local_seed + 88001
+            adaptation_config = LatentTaskAdaptationConfig(
+                branch="rlfm",
+                steps=int(args.task_adaptation_steps),
+                batch_size=int(args.task_adaptation_batch_size),
+                query_size=max(16, int(args.task_adaptation_batch_size)),
+                lr=float(args.task_adaptation_lr),
+                target_ess_ratio=float(args.target_ess_ratio),
+                beta_max=float(args.reward_beta),
+                tilt_step=float(args.tilt_matching_step),
+                minimum_time=float(args.latent_start_time),
+                maximum_time=min(float(args.latent_end_time), 0.90),
+                endpoint_epsilon=float(args.support_endpoint_epsilon),
+                projection_step=float(args.task_adaptation_projection_step),
+                adapter_anchor=float(args.task_adapter_anchor),
+                log_every=max(int(args.task_adaptation_steps) // 4, 1),
+            )
             for branch_index, branch in enumerate(("rlfm", "tilt_matching")):
                 with torch.enable_grad():
                     adaptation = adapt_task_latent_field(
                         field, cache, spec, adaptation_sources,
                         stochastic_chart, support_union, candidate_rewards,
                         config=LatentTaskAdaptationConfig(
-                            branch=branch,
-                            steps=int(args.task_adaptation_steps),
-                            batch_size=int(args.task_adaptation_batch_size),
-                            query_size=max(16, int(args.task_adaptation_batch_size)),
-                            lr=float(args.task_adaptation_lr),
-                            target_ess_ratio=float(args.target_ess_ratio),
-                            beta_max=float(args.reward_beta),
-                            tilt_step=float(args.tilt_matching_step),
-                            minimum_time=float(args.latent_start_time),
-                            maximum_time=min(float(args.latent_end_time), 0.90),
-                            endpoint_epsilon=float(args.support_endpoint_epsilon),
-                            projection_step=float(args.task_adaptation_projection_step),
-                            adapter_anchor=float(args.task_adapter_anchor),
-                            log_every=max(int(args.task_adaptation_steps) // 4, 1),
+                            **{
+                                **adaptation_config.__dict__,
+                                "branch": branch,
+                            }
                         ),
                         # The two branches see identical source/endpoint/time
                         # samples.  Their only algorithmic difference is the
@@ -702,15 +752,56 @@ def run(args):
                         seed=local_seed + 70001,
                         device=device,
                     )
-                target_index = torch.multinomial(
-                    adaptation.target_probability,
-                    len(reference_endpoint), replacement=True,
-                    generator=torch.Generator().manual_seed(deployment_seed),
+                # Deployment receives one empirical latent-flow direction, not
+                # a sampled support route.  The support union was used only to
+                # estimate the reward-tilted latent law during adaptation.
+                sampled_target = adaptation.target_semantic.to(device).unsqueeze(0).expand(
+                    len(reference_endpoint), -1,
                 )
-                sampled_target = adaptation.endpoint_embeddings[target_index]
-                sampled_candidates = [
-                    support_union[int(index)] for index in target_index.tolist()
-                ]
+                deployment_flow = (
+                    adaptation.target_flow.to(device)
+                    if branch == "rlfm" else
+                    AnnealedLatentConditionalFlow(
+                        adaptation.base_flow, adaptation.target_flow,
+                        step=float(args.tilt_matching_step),
+                    ).to(device)
+                )
+                target_index = torch.empty(0, dtype=torch.long)
+                sampled_candidates = []
+
+                def refresh_chart(probability, refresh_step, refresh_time):
+                    refreshed_chart, _observed, _reward, _curve = _build_chart(
+                        spec, cache, metric, probability, support_union,
+                        samples_per_proposal=int(args.chart_samples),
+                        endpoint_epsilon=float(args.support_endpoint_epsilon),
+                        seed=deployment_seed + 101 * branch_index + int(refresh_step),
+                        device=device,
+                    )
+                    refreshed_estimate = estimate_empirical_latent_flows(
+                        spec, probability, refreshed_chart, support_union,
+                        candidate_rewards,
+                        LatentTaskAdaptationConfig(
+                            **{
+                                **adaptation_config.__dict__,
+                                "branch": branch,
+                                "minimum_time": float(refresh_time),
+                            }
+                        ),
+                    )
+                    refreshed_flow = (
+                        refreshed_estimate.target_flow
+                        if branch == "rlfm" else
+                        AnnealedLatentConditionalFlow(
+                            refreshed_estimate.base_flow,
+                            refreshed_estimate.target_flow,
+                            step=float(args.tilt_matching_step),
+                        )
+                    )
+                    return (
+                        refreshed_chart,
+                        refreshed_flow.to(device),
+                        refreshed_estimate.target_semantic.to(device),
+                    )
                 if branch_index == 0:
                     base_endpoint, base_diag = _latent_rollout(
                         field, cache, spec, reference_endpoint,
@@ -720,6 +811,7 @@ def run(args):
                         end_time=float(args.latent_end_time),
                         terminal_epsilon=float(args.terminal_epsilon),
                         device=device, task_adapter=None,
+                        latent_flow=adaptation.base_flow.to(device),
                     )
                     base_candidates = _score_population(
                         spec, cache, base_endpoint,
@@ -727,12 +819,8 @@ def run(args):
                     row["stochastic_base"] = {
                         "population": _population_summary(base_candidates),
                         "samples": _population_records(base_candidates),
-                        "route_before": _paired_fiber_mass_metrics(
-                            spec, reference_endpoint, sampled_candidates,
-                        ),
-                        "route_after": _paired_fiber_mass_metrics(
-                            spec, base_endpoint, sampled_candidates,
-                        ),
+                        "route_before": None,
+                        "route_after": None,
                         "semantic": base_diag,
                     }
                 branch_endpoint, branch_diag = _latent_rollout(
@@ -743,6 +831,11 @@ def run(args):
                     end_time=float(args.latent_end_time),
                     terminal_epsilon=float(args.terminal_epsilon),
                     device=device, task_adapter=adaptation.adapter,
+                    latent_flow=deployment_flow,
+                    chart_refresh=(
+                        refresh_chart if int(args.chart_refresh_every) > 0 else None
+                    ),
+                    chart_refresh_every=int(args.chart_refresh_every),
                 )
                 branch_candidates = _score_population(
                     spec, cache, branch_endpoint,
@@ -755,25 +848,16 @@ def run(args):
                     "ess_ratio": adaptation.ess_ratio,
                     "query_before": adaptation.query_before,
                     "query_after": adaptation.query_after,
-                    "sampled_endpoint_indices": target_index.tolist(),
-                    "sampled_endpoint_rewards": [
-                        float(candidate_rewards[int(index)])
-                        for index in target_index.tolist()
-                    ],
+                    "sampled_endpoint_indices": [],
+                    "sampled_endpoint_rewards": [],
+                    "latent_target": adaptation.target_semantic.tolist(),
+                    "latent_flow": "kernel_conditional_stochastic_interpolant",
                     "base_probability": adaptation.base_probability.tolist(),
                     "target_probability": adaptation.target_probability.tolist(),
-                    "route_before": _fiber_mass_metrics(
-                        spec, reference_endpoint, sampled_candidates,
-                    ),
-                    "route_after": _fiber_mass_metrics(
-                        spec, branch_endpoint, sampled_candidates,
-                    ),
-                    "paired_route_before": _paired_fiber_mass_metrics(
-                        spec, reference_endpoint, sampled_candidates,
-                    ),
-                    "paired_route_after": _paired_fiber_mass_metrics(
-                        spec, branch_endpoint, sampled_candidates,
-                    ),
+                    "route_before": None,
+                    "route_after": None,
+                    "paired_route_before": None,
+                    "paired_route_after": None,
                     "semantic": branch_diag,
                 }
 
@@ -1004,6 +1088,7 @@ def main():
     parser.add_argument("--latent-start-time", type=float, default=0.50)
     parser.add_argument("--latent-end-time", type=float, default=0.95)
     parser.add_argument("--chart-samples", type=int, default=8)
+    parser.add_argument("--chart-refresh-every", type=int, default=0)
     parser.add_argument("--terminal-epsilon", type=float, default=0.05)
     parser.add_argument("--support-endpoint-epsilon", type=float, default=0.02)
     parser.add_argument("--support-threshold", type=float, default=0.01)
