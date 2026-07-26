@@ -350,8 +350,18 @@ external_baselines_medium，reduced 已退化禁用）。
   **当前测得的最优部署系统 = mirror_only 配置**：冻结 trunk + 解析 mirror + tempered
   bank，correction 里零学习参数。
 
-**P1 接线（Phase 2 前置）**：`run_slfm_eval` 链 rollout 不喂 correction_features
-（head 静默），须接线后才能跑组 3 与主评估。
+**P1 接线：已重新定性为不需要（2026-07-27 深夜）**。任务局部适配 pilot 与冻结解析
+完全打平（0.765/0.869 逐位相同，100 步 exchange 微调不改变任何解码）——
+exchange 目标的最优就在解析实现处。既然部署主线定为**解析传输配置**
+（trunk + s_u + tempered bank，correction 零学习参数），`run_slfm_eval` 链对
+trunk checkpoint 没有 head 可静默：该链本来就是完整 Algorithm 2
+（解析 teacher 传输 + Gibbs tilt 轮 + GT-free support + skeleton/off-library 全套指标）。
+**Phase 2 主评估 = run_slfm_eval(main) + trunk reference，无需任何接线。**
+"轻量 task-adaptation" 的实验支撑 = tilt 轮（no_adapt vs main 同链对比）。
+残差 head 保留为训练侧机制研究对象与论文 floor 叙事的反证数据，不进部署主线。
+
+**当前跑分队列**：Classic-34 部署 gate（GPU0，进行中）→ run_slfm_eval main/no_adapt
+on Classic-34 → DB-200 → 噪声矩阵（σ×4 × 3 seeds）→ §5 数字回填。
 
 诊断图（Phase 5）：β 扫描下 off-library win rate（**论文核心图**，区分"生成"与"重排序"叙事）、
 ESS-时间曲线、终末 fiber mass 分布、flow_marginal_gain 分布、latent-cosine-vs-σ 退化曲线、修复版轨迹图。
