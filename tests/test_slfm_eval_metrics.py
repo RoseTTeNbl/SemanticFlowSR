@@ -1,6 +1,18 @@
 """Dialect-neutral structural metrics used by the SLFM deployment eval."""
-from scripts.run_semantic_task_refinement import _normalized_expression
+from scripts.run_semantic_task_refinement import (
+    _normalized_expression,
+    _structure_of_string,
+)
 from semflow_sr.eval.symbolic_metrics import with_skeleton_metrics
+
+
+def test_structure_of_string_accepts_dsl_strings():
+    metrics = _structure_of_string("protected_div(sin(x1),x0)", 2)
+    assert metrics is not None and metrics.get("weighted_complexity", 0) > 0
+
+
+def test_structure_of_string_returns_none_on_garbage():
+    assert _structure_of_string("@@not-a-formula@@", 1) is None
 
 
 def test_normalized_expression_converts_protected_dsl():

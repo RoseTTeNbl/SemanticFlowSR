@@ -14,11 +14,11 @@ from semflow_sr.graph_flow.mainline.data_loading import load_task_caches
 from semflow_sr.graph_flow.mainline.on_policy_semantic_reference import (
     train_on_policy_semantic_reference,
 )
-from semflow_sr.graph_flow.mainline.support_search import (
-    expression_structure_metrics,
-)
 from semflow_sr.eval.symbolic_metrics import with_skeleton_metrics
-from scripts.run_semantic_task_refinement import _normalized_expression
+from scripts.run_semantic_task_refinement import (
+    _normalized_expression,
+    _structure_of_string,
+)
 
 
 def _enrich_structural(result: dict, cache) -> None:
@@ -36,8 +36,8 @@ def _enrich_structural(result: dict, cache) -> None:
                 continue
             best = max(scored, key=lambda item: float(item["r2"]))
             metric["best_expression"] = best["expression"]
-            metric["complexity_best"] = expression_structure_metrics(
-                best["expression"],
+            metric["complexity_best"] = _structure_of_string(
+                best["expression"], cache.num_vars,
             )
             if not ground_truth:
                 continue

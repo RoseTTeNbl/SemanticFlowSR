@@ -64,6 +64,20 @@ def _normalized_expression(expression: str, num_vars: int) -> str:
         return str(expression)
 
 
+def _structure_of_string(expression: str, num_vars: int):
+    """expression_structure_metrics expects an AST; parse the string first."""
+    from semflow_sr.graph_flow.mainline.support_search import (
+        expression_structure_metrics,
+    )
+    try:
+        variables = [f"x{index}" for index in range(int(num_vars))]
+        return expression_structure_metrics(
+            parse_formula(str(expression), variables),
+        )
+    except Exception:
+        return None
+
+
 def _spec(cache, graph_cfg):
     kwargs = {
         "num_layers": graph_cfg.get("num_layers"),
@@ -741,7 +755,9 @@ def run(args):
             )
             structural_metrics = {
                 "best_expression": best_expression,
-                "complexity_best": expression_structure_metrics(best_expression),
+                "complexity_best": _structure_of_string(
+                    best_expression, spec.num_vars,
+                ),
             }
             if gt_expression:
                 # Both sides pass through the DSL→infix normalizer: prefix
