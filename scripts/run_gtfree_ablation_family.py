@@ -34,12 +34,28 @@ TRUNK_CKPT = (
 )
 
 VARIANTS = (
-    # (tag, checkpoint, length_normalize)
-    ("ab_geomean", AB_CKPT, True),
-    ("ab_product_eval", AB_CKPT, False),
-    ("a_product", A_CKPT, False),
-    ("mirror_only", TRUNK_CKPT, True),
+    # (tag, checkpoint, length_normalize, paper_name)
+    # Directory tags are internal; paper_name is the only label that may
+    # appear in manuscript assets (no internal debug codenames).
+    (
+        "ab_geomean", AB_CKPT, True,
+        "SLFM guidance (tempered bank)",
+    ),
+    (
+        "ab_product_eval", AB_CKPT, False,
+        "likelihood-weighted bank at eval (non-tempered)",
+    ),
+    (
+        "a_product", A_CKPT, False,
+        "likelihood-weighted bank, trained (non-tempered)",
+    ),
+    (
+        "mirror_only", TRUNK_CKPT, True,
+        "analytic guidance only (no learned residual)",
+    ),
 )
+# Every run's baseline_task_metrics block additionally measures
+# "unguided simplex flow" (trunk rollout, no latent guidance).
 
 
 def _mean(values):
@@ -49,10 +65,10 @@ def _mean(values):
 
 def aggregate(root: Path) -> dict:
     table = []
-    for tag, checkpoint, length_normalize in VARIANTS:
+    for tag, checkpoint, length_normalize, paper_name in VARIANTS:
         summary_path = root / tag / "summary.json"
         if not summary_path.is_file():
-            table.append({"variant": tag, "status": "missing"})
+            table.append({"variant": tag, "paper_name": paper_name, "status": "missing"})
             continue
         payload = json.loads(summary_path.read_text())
         tasks = [
@@ -69,6 +85,7 @@ def aggregate(root: Path) -> dict:
         bests = [item.get("best_r2") for item in adapted]
         table.append({
             "variant": tag,
+            "paper_name": paper_name,
             "checkpoint": checkpoint,
             "support_length_normalize": length_normalize,
             "tasks": len(tasks),
@@ -128,7 +145,7 @@ def main() -> None:
     root = Path(args.output_root)
     root.mkdir(parents=True, exist_ok=True)
     if not args.aggregate_only:
-        for tag, checkpoint, length_normalize in VARIANTS:
+        for tag, checkpoint, length_normalize, _paper_name in VARIANTS:
             command = [
                 sys.executable, "scripts/run_reference_only_exchange_gate.py",
                 "--reference", checkpoint,
