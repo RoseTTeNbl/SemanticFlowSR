@@ -218,9 +218,15 @@ initial checkpoint 已含同类 head 时复用而非叠加（叠加会使解析 
   **注意：该进程的内存代码早于 GT-free 验证修复，其 summary 的 validation 段
   是 oracle 口径（bank 含 GT），只能看训练曲线（cosine_active/ESS/exchange_loss），
   正式判定一律用 GT-free 部署 gate。**
-- GT-free 重测进行中：A+B gate checkpoint 在 test split 8 任务上以
-  `reference_cem_gp` 支持链纯评估（steps=0，GPU0），结果写
-  `results/graph_flow/v2/exchange_gtfree_eval_gate100_stage1AB/summary.json`。
+- **GT-free 重测已完成**（A+B gate100 checkpoint，test split 8 任务，steps=0 纯评估，
+  `reference_cem_gp` 支持链，`results/graph_flow/v2/exchange_gtfree_eval_gate100_stage1AB/`）：
+  support 天花板（GP+CEM，仅观测）mean 0.784、4/8>0.95；flow best mean 0.725、3/8>0.95；
+  population mean 0.341；valid 1.0。**实现率 flow_best/ceiling 在 6/8 任务 ≥0.93**
+  （[0.16, 0.61, 1.00, 0.93, 1.00, 1.00, 0.94, 0.97]）。判读：oracle 口径的 8/8>0.95
+  确认不可引用；但机制在 GT-free 下成立——support 够得着的地方 flow 基本全额兑现，
+  瓶颈是难任务上的 support 发现天花板（Φ_B ∈ conv{z_i} 上界），即 off-library 问题本体。
+  另：部署链 reference_cem 真实产出候选（每任务 1–29 个），与训练 gate 的 0 产出不同。
+  此结果同时是 full1600 模型完成后同口径对比的基线。
 - 仓库：主线代码已全部入 git（此前 trainer/入口/配置/评估脚本均未跟踪）。
   `pytest -q` = 主线 138 tests；历史线测试标记 `legacy`（`pytest -m legacy`）。
   历史脚本移至 `scripts/legacy/`；旧 rlfm 结果与 semantic_condition 汇总

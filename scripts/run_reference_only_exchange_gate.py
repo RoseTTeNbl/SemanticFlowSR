@@ -32,6 +32,16 @@ def main() -> None:
     parser.add_argument("--proposal-particles", type=int)
     parser.add_argument("--proposal-ode-steps", type=int)
     parser.add_argument("--support-source")
+    parser.add_argument(
+        "--support-length-normalize", dest="support_length_normalize",
+        action="store_true", default=None,
+        help="Geometric-mean route likelihood for bank weights (must match "
+        "the geometry the evaluated head was trained under).",
+    )
+    parser.add_argument(
+        "--no-support-length-normalize", dest="support_length_normalize",
+        action="store_false",
+    )
     parser.add_argument("--gp-candidates", type=int)
     parser.add_argument("--gp-restarts", type=int)
     parser.add_argument("--gp-generations", type=int)
@@ -65,6 +75,8 @@ def main() -> None:
         stage["proposal_ode_steps"] = int(args.proposal_ode_steps)
     if args.support_source is not None:
         stage["support_source"] = str(args.support_source)
+    if args.support_length_normalize is not None:
+        stage["support_length_normalize"] = bool(args.support_length_normalize)
     if args.gp_candidates is not None:
         stage["gp_candidate_count"] = int(args.gp_candidates)
     if args.gp_restarts is not None:
