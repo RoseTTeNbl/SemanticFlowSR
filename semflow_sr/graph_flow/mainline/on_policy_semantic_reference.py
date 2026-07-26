@@ -1098,6 +1098,15 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
     durations = []
     if steps > 0 and not train_records:
         raise ValueError("evaluation-only on-policy reference requires steps=0")
+    # Silent-failure gates.  The probe fires once at the first step whose
+    # exchange mask is non-empty and asserts that the finite-support features
+    # actually influence the emitted velocity ("computed but unused" class).
+    # The watchdog aborts a run whose exchange objective never activates.
+    support_probe_pending = (
+        train_mode == "correction_head" and exchange_estimator == "analytic_bank"
+    )
+    exchange_inactivity_limit = int(stage.get("exchange_inactivity_limit", 50))
+    steps_without_exchange = 0
     for step in range(start_step, steps):
         started = time.perf_counter()
         indices = torch.randint(
@@ -1226,6 +1235,24 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
             residual_cap=residual_cap,
             correction_graph_mask=exchange_mask,
         )
+        if support_probe_pending and bool(exchange_mask.any()):
+            with torch.no_grad():
+                blanked_velocity = model.forward_sphere(
+                    batch, state, context, target_time,
+                    correction_features=torch.zeros_like(correction_features),
+                    residual_cap=residual_cap,
+                    correction_graph_mask=exchange_mask,
+                )
+                probe_delta = float(
+                    (velocity.detach() - blanked_velocity).abs().max()
+                )
+            if probe_delta <= 1.0e-12:
+                raise RuntimeError(
+                    "support-conditioning gate failed: correction_features do "
+                    "not influence the velocity field on exchange-active "
+                    "graphs; refusing to train against an unreachable target"
+                )
+            support_probe_pending = False
         inactive_weight = float(stage.get("inactive_weight", 0.02))
         route_log_rate_variance = torch.zeros(len(objective_supports), device=device)
         if exchange_estimator == "analytic_bank":
@@ -1272,7 +1299,24 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
             exchange_weight = 0.0
         if not bool((~on_policy_graph).any()):
             exchange_weight = 1.0 if float(exchange_active_fraction) > 0.0 else 0.0
+        # Stage 1 is pure exchange training.  In correction_head mode the
+        # trunk is frozen and correction_graph_mask zeroes the head on bridge
+        # graphs, so bridge_loss carries no gradient to any trainable
+        # parameter: it is a reported stability diagnostic, and the mixture
+        # weight below only scales the effective exchange step size during
+        # the ramp.  Keep this in mind before reusing the mixture in a
+        # full-field variant.
         loss = (1.0 - exchange_weight) * bridge_loss + exchange_weight * exchange_loss
+        if float(exchange_active_fraction) > 0.0:
+            steps_without_exchange = 0
+        elif exchange_estimator == "analytic_bank":
+            steps_without_exchange += 1
+            if 0 < exchange_inactivity_limit <= steps_without_exchange:
+                raise RuntimeError(
+                    f"exchange objective inactive for {steps_without_exchange} "
+                    "consecutive steps; the run would silently optimize "
+                    "nothing (check bank ESS / target norms / gating limits)"
+                )
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), float(stage.get("grad_clip", 1.0)))

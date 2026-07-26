@@ -174,33 +174,52 @@ cd ../paper && make   # build/main.pdf，当前 11-12 页 0 overfull
   即：**方向 u 从未进入网络**，网络只能从 (q,X,y,t) 猜方向——这解释了 cosine 停在 0.33、
   简单任务好/复杂任务退化、bridge 降而 cosine 不升的全部现象。
 
-## 7. 当前问题与修法（两点串联，都到"改好即通"粒度)
+## 7. 误差点 A/B：已修复并通过机制 gate（2026-07-26 晚，已独立核验）
 
-**误差点 A（接线）**：用 `SupportConditionedReferenceHead(kind='support_edge_mlp')`——
-analytic_score 直接发出解析 mirror score（u 到边坐标的闭式投影），residual 零初始化、短路梯度。
-bridge 阶段同样喂 u（桥的 u = (z₁−Φ)/(1−t)）。训练启动时断言 correction_features 对输出梯度非零。
+**A（接线）已修**：`train_mode: correction_head` + `correction_kind: support_edge_mlp`。
+`SupportConditionedReferenceHead` 的 analytic_score = 特征列 3+4（解析 mirror score +
+departure score），residual 零初始化、`residual_cap: 0.5`。`full_field` 在解析 exchange
+下直接 raise（`on_policy_semantic_reference.py`）。训练循环含两道门禁：首个 exchange
+活跃步做 support 特征敏感性探针（置零对比，输出必须变化）；exchange 连续 50 步
+（`exchange_inactivity_limit`）不活跃直接 abort。
 
-**误差点 B（权重长度偏置）**：`length_normalize=True`（`semantic_refinement.py:212-215`，一行配置）。
-代价：Φ_B 变 tempered estimator，论文须声明它不再是 E_{π_q}[f(C)] 的无偏估计（作方向估计器可辩护）。
-注：base_weights 设均匀无效（softmax 加性常数，已实测证伪）。
+**B（长度偏置）已修**：`support_length_normalize: true` → 几何平均 route likelihood，
+解析 covariance/Jacobian 同步乘 `1/|A_i|` occurrence scale（`semantic_refinement.py`，
+与 tempered 权重是同一几何，有 finite-difference 对照测试）。
+代价保留：Φ_B 是 tempered 方向估计器，非 E_{π_q}[f(C)] 无偏估计，论文须声明。
 
-两点串联：不接线 → 网络收不到方向，学什么都是猜；只接线不修权重 → 可达 rel_err 上界 0.836（协方差秩 2/128 维）。
+**gate 数字（A-only vs A+B，100 步，8 held-out）**：rel_err 1.563→0.771(active)、
+ESS 2.33→5.98、population 29.7%→50.8%、8/8 best R²>0.95、gate False→True。
+注意口径：0.821 cosine / 0.771 rel_err 是 **active-row 口径**（active fraction≈0.39）；
+全量口径 cosine 0.465 / rel_err 0.859。论文引用必须标注。
 
-**已知坏配置待回滚**（Stage-0 重训时）：`reject_after_epoch: 0→4`、`train_limit: 32→1600`、
-`training_endpoint_law: source_keyed_family→canonical_causal`、warm-start 自旧健康场。
+**R2 声明（纯 exchange 训练）**：correction_head 模式下主干冻结 + head 在 bridge 图上被
+`correction_graph_mask` 置零 ⇒ bridge_loss 对可训练参数**零梯度**，仅作稳定性诊断量；
+`(1-w)·bridge + w·exchange` 中 ramp 只等效缩放 exchange 步长。Stage 1 正式定性为
+纯 exchange 训练（代码注释已声明）。若未来做 full-field 变体，此混合语义需重新设计。
 
-## 8. 当前进度
+**边界**：本轮 gate 的 bank 来源 gp 201 / reference_cem 0 / other 28，
+support_expansion_generated 全 0——是机制验证，不是 GT-free 部署分数。
+off_library_win_rate / skeleton / complexity 由部署 test gate 产出。
 
-- 论文：11-12 页 0 overfull 可编译。§3 原叙事线已恢复（三问开篇→几何→exchange→Gibbs），
-  §4 独立节 + 规范 proposition/algorithm 格式，§5 九基线 native 表 + R²₊ 截断口径 + 噪声/诊断占位表，
-  intro 贡献 itemize 化，图 1/2 顺序已换，trajectory 可视化脚本三处根因已修（逐时间步 MDS+Procrustes、
-  t=0 PCA 基、逐快照边权归一化）——**图尚未重新生成**。
-- 代码：loader 修复 + 回归测试入库；解析 Theorem-6 通路入库；length_normalize 开关存在未启用；
-  误差点 A 的修复件（SupportConditionedReferenceHead）存在未接入 full_field。
-- 运行态：`exchange_oldref_loaderfix` 复跑已采集完毕（cosine 0.335、2/8 任务>0.95、gate 未过），可停。
-  15-epoch `reference_robust_v1` 桥训练与其等待中的 `graph_flow_v2_eval` tmux 会话状态需检查——
-  其价值已降级（机制修复优先），且其下游评估若经旧 loader 需作废重跑。
-  一个只读审计 agent 在后台梳理结果目录/loader 污染面/checkpoint 格式混乱，产出"隔离/保留"清单。
+## 8. 当前进度（2026-07-26 深夜）
+
+- 运行态：full1600 Stage1-only 在物理 GPU 1（PID 1015922，
+  `exchange_reference_v2_stage1_conditioned_geomean_full1600_gpu1`，3000 步，
+  warm-start 旧健康场）。bank 构建进度看 `bank_build_progress.json`；
+  日志是块缓冲，不实时。判据：3000 步内 cosine_active 不持续退化、ESS 维持、
+  validation gate 通过。
+- 仓库：主线代码已全部入 git（此前 trainer/入口/配置/评估脚本均未跟踪）。
+  `pytest -q` = 主线 138 tests；历史线测试标记 `legacy`（`pytest -m legacy`）。
+  历史脚本移至 `scripts/legacy/`；旧 rlfm 结果与 semantic_condition 汇总
+  移至 `results/graph_flow/_archive/old_lines_20260726/`。
+- P4 已定性：`finite_route_mixture_fastgp_full200` 的 reference 经过修复前 loader
+  ⇒ 场为随机初始化；论文 `.680/.904` SLFM 行必须整行替换，不可再引用为方法结果。
+- 论文：11-12 页可编译。红旗：`fig:convergence` 是合成数据示意（必须换真数据）；
+  Table 1 手写数字与生成资产不一致待对账；SLFM 噪声实验未跑；
+  β 扫描 / ESS 曲线 / fiber-mass 分布图无生成脚本。
+- 部署评估链已扩展：`run_semantic_task_refinement` 落盘 skeleton/结构指标
+  （见 §9），噪声链路 `run_slfm_noise_recovery.py` 就绪待新 checkpoint。
 
 ## 9. 实验要求的数据（正式实验协议，机制 gate 通过后执行）
 
@@ -208,12 +227,21 @@ bridge 阶段同样喂 u（桥的 u = (z₁−Φ)/(1−t)）。训练启动时�
 配置：32 粒子、16 步 rollout、3 轮适配、analytic 目标、ESS 退火 0.50→0.20→0.05、β_max 128、
 support 仅 reference+自有 CEM（**测试链路零外部求解器**；GP 仅训练期加速 endpoint）。
 
-每任务记录：`r2 / r2_affine_refit / complexity(加权算子数) / skeleton_match / off_library_rate /
-off_library_win / support_best_r2 / flow_marginal_gain / fiber_mass_terminal / latent_cosine_terminal /
-dominant_fiber_hit / expression / eval_time_s`。
+每任务记录（`run_semantic_task_refinement` 已实现落盘，字段名以代码为准）：
+`evaluation.{r2, r2_mean, sr_0_95, off_library_rate, off_library_win_rate,
+flow_marginal_gain, support_best_r2, eval_time_s, best_expression, gt_expression,
+complexity_best, skeleton_match, simplified_symbolic_equivalence,
+operator_dependency_match, formula_bleu/token/edit}` +
+`semantic_diagnostics.{terminal_local_dominant_mass_*, terminal_local_ess_*,
+latent_target_distance_initial/terminal_mean, latent_target_cosine_terminal_mean,
+dominant_fiber_hit_fraction/any}`。skeleton 比较经 DSL→infix 双侧归一化
+（`_normalized_expression`，两种 GT 方言均处理）。注：SLFM 的 r2 本身就是
+affine/LM 拟合后的值，不另设 r2_affine_refit 列，论文口径需注明。
 
-噪声（Phase 3）：σ∈{0, .01, .05, .1}×3 seeds，34 任务，复用
-`results/external_baselines_reduced/noise_recovery_summary.json` 的格式与已有 deap/dso/gplearn 数据。
+噪声（Phase 3）：σ∈{0, .01, .05, .1}×3 seeds，34 任务。噪声注入已对齐基线协议
+σ·RMS(y_train)（只污染训练目标，clean test 打分）。`run_slfm_noise_recovery.py`
+汇总行 schema 已对齐 `noise_recovery_summary.json`（基线数据用
+external_baselines_medium，reduced 已退化禁用）。
 
 消融（Phase 4）：SLFM-noGP / SLFM-1P / SLFM-coord（Cov_w[z,R] vs a_y）/ SLFM-noAdapt / SLFM-GTref。
 

@@ -48,6 +48,20 @@ from semflow_sr.graph_flow.mainline.support_search import (
 )
 from semflow_sr.graph_flow.spec import segment_sum
 from semflow_sr.graph_flow.geometry import replicator_sphere_velocity, replicator_step
+from semflow_sr.eval.symbolic_metrics import with_skeleton_metrics
+from semflow_sr.sr.parser import parse_formula
+from semflow_sr.sr.printer import to_string as expression_to_infix
+
+
+def _normalized_expression(expression: str, num_vars: int) -> str:
+    """Render the protected prefix DSL in canonical infix for GT comparison."""
+    try:
+        variables = [f"x{index}" for index in range(int(num_vars))]
+        return expression_to_infix(
+            parse_formula(str(expression), variables), int(num_vars), simplify=True,
+        )
+    except Exception:
+        return str(expression)
 
 
 def _spec(cache, graph_cfg):
@@ -248,7 +262,9 @@ def run(args):
             generator = torch.Generator().manual_seed(
                 int(seed) + noise_seed * 1_000_003 + task_index * 1009,
             )
-            scale = cache.y.float().std().clamp_min(1.0e-8)
+            # sigma = level * RMS(y_train), train-side targets only, clean
+            # eval targets — the external-baseline noise protocol.
+            scale = cache.y.float().square().mean().sqrt().clamp_min(1.0e-8)
             cache.y = cache.y + noise_level * scale * torch.randn(
                 cache.y.shape, generator=generator, dtype=cache.y.dtype,
             )
@@ -360,6 +376,13 @@ def run(args):
         embeddings = target_embeddings
         rewards = target_rewards
         support = target_support
+        # Analytic embedding of the observed target in the same chart; used
+        # only for reported latent diagnostics, never by the algorithm.
+        with torch.no_grad():
+            observed_embedding = metric(
+                cache.x[:, :spec.num_vars].to(device).unsqueeze(0),
+                cache.y.to(device).unsqueeze(0),
+            )[0].float().cpu()
         if args.particle_local_law:
             responsibilities = particle_route_responsibilities(
                 spec, endpoint.to(device), target_support,
@@ -616,15 +639,21 @@ def run(args):
         after_reward = []
         before_elite_mass = []
         after_elite_mass = []
+        before_states = []
+        after_states = []
+        after_weights = []
         elite = rewards > 0.95
         for particle in range(len(endpoint)):
             begin = particle * spec.num_edges; end = begin + spec.num_edges
-            _before_state, before_weight = finite_support_semantic_state(
+            before_state, before_weight = finite_support_semantic_state(
                 spec, initial_sphere[begin:end].square(), local_supports[particle],
             )
-            _after_state, after_weight = finite_support_semantic_state(
+            after_state, after_weight = finite_support_semantic_state(
                 spec, sphere[begin:end].square(), local_supports[particle],
             )
+            before_states.append(before_state.detach().float().cpu())
+            after_states.append(after_state.detach().float().cpu())
+            after_weights.append(after_weight.detach().float().cpu())
             before_reward.append((before_weight * rewards).sum())
             after_reward.append((after_weight * rewards).sum())
             before_elite_mass.append(before_weight[elite].sum())
@@ -665,6 +694,81 @@ def run(args):
                 "heldout_fitted_r2": float(clean_refined_candidates[index].fitted_r2),
                 "structure": expression_structure_metrics(decoded.expression),
             })
+        # Latent diagnostics against the observed-target embedding, and the
+        # Prop-5 dominant-fiber recovery check (m > 1/2 and the argmax decode
+        # realizes exactly that fiber's active rows).
+        before_stack = torch.stack(before_states)
+        after_stack = torch.stack(after_states)
+        observed_direction = observed_embedding.unsqueeze(0) - before_stack
+        terminal_motion = after_stack - before_stack
+        latent_distance_initial = observed_direction.norm(dim=1)
+        latent_distance_terminal = (
+            observed_embedding.unsqueeze(0) - after_stack
+        ).norm(dim=1)
+        latent_cosine_terminal = (
+            (terminal_motion * observed_direction).sum(dim=1)
+            / (terminal_motion.norm(dim=1) * observed_direction.norm(dim=1)).clamp_min(1.0e-8)
+        )
+        dominant_hits = []
+        for particle, weight in enumerate(after_weights):
+            dominant = int(weight.argmax())
+            local = local_supports[particle]
+            route_choice = local.choices[dominant].detach().cpu().long()
+            route_active = local.active_rows[dominant].detach().cpu().bool()
+            candidate_choices = torch.as_tensor(
+                refined_candidates[particle].choices, dtype=torch.long,
+            )
+            dominant_hits.append(bool(
+                float(weight[dominant]) > 0.5
+                and bool(route_active.any())
+                and torch.equal(
+                    candidate_choices[route_active], route_choice[route_active],
+                )
+            ))
+        gt_expression = str(
+            getattr(cache, "expression", "")
+            or (getattr(cache, "diagnostics", {}) or {}).get("ground_truth", "")
+            or ""
+        )
+        structural_metrics = {}
+        if clean_refined_candidates:
+            best_particle = max(
+                range(len(clean_refined_candidates)),
+                key=lambda index: float(clean_refined_candidates[index].fitted_r2),
+            )
+            best_expression = str(
+                clean_refined_candidates[best_particle].expression or ""
+            )
+            structural_metrics = {
+                "best_expression": best_expression,
+                "complexity_best": expression_structure_metrics(best_expression),
+            }
+            if gt_expression:
+                # Both sides pass through the DSL→infix normalizer: prefix
+                # protected formulas convert, infix ground truth falls
+                # through unchanged.
+                enriched = with_skeleton_metrics({
+                    "ground_truth": _normalized_expression(
+                        gt_expression, spec.num_vars,
+                    ),
+                    "expression": _normalized_expression(
+                        best_expression, spec.num_vars,
+                    ),
+                })
+                structural_metrics.update({
+                    key: enriched[key]
+                    for key in (
+                        "skeleton_match",
+                        "simplified_symbolic_equivalence",
+                        "operator_dependency_match",
+                        "structural_metric_status",
+                        "formula_bleu",
+                        "formula_token_accuracy",
+                        "formula_edit_distance",
+                    )
+                    if key in enriched
+                })
+                structural_metrics["gt_expression"] = gt_expression
         assigned_routes = torch.tensor([
             int(weight.argmax()) for weight in local_target_weights
         ], dtype=torch.long)
@@ -741,6 +845,7 @@ def run(args):
                     default=-1.0,
                 ) - clean_support_best_r2,
                 "eval_time_s": time.perf_counter() - task_started,
+                **structural_metrics,
             },
             "semantic_diagnostics": {
                 "particle_local_law": bool(args.particle_local_law),
@@ -793,6 +898,13 @@ def run(args):
                 "elite_route_log_likelihood_gain": float(
                     elite_log_likelihood_after - elite_log_likelihood_before
                 ),
+                "latent_target_distance_initial_mean": float(latent_distance_initial.mean()),
+                "latent_target_distance_terminal_mean": float(latent_distance_terminal.mean()),
+                "latent_target_cosine_terminal_mean": float(latent_cosine_terminal.mean()),
+                "dominant_fiber_hit_fraction": float(
+                    sum(dominant_hits) / max(len(dominant_hits), 1)
+                ),
+                "dominant_fiber_hit_any": bool(any(dominant_hits)),
                 "rounds": round_diagnostics,
             },
         })
@@ -834,6 +946,22 @@ def run(args):
         ) / max(len(complete), 1),
         "flow_marginal_gain_mean": sum(
             row.get("evaluation", {}).get("flow_marginal_gain", 0.0)
+            for row in complete
+        ) / max(len(complete), 1),
+        "skeleton_match_rate": sum(
+            bool(row.get("evaluation", {}).get("skeleton_match", False))
+            for row in complete
+        ) / max(len(complete), 1),
+        "symbolic_equivalence_rate": sum(
+            bool(row.get("evaluation", {}).get("simplified_symbolic_equivalence", False))
+            for row in complete
+        ) / max(len(complete), 1),
+        "dominant_fiber_hit_rate": sum(
+            row.get("semantic_diagnostics", {}).get("dominant_fiber_hit_fraction", 0.0)
+            for row in complete
+        ) / max(len(complete), 1),
+        "latent_target_cosine_terminal_mean": sum(
+            row.get("semantic_diagnostics", {}).get("latent_target_cosine_terminal_mean", 0.0)
             for row in complete
         ) / max(len(complete), 1),
     }

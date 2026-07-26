@@ -27,7 +27,7 @@ def main() -> None:
     for level in args.noise_levels:
         for seed in args.seeds:
             label = str(level).replace(".", "p")
-            tag = f"noise_recovery_v1/noise{label}_seed{seed}"
+            tag = f"{output.name}/noise{label}_seed{seed}"
             command = [
                 sys.executable, "scripts/run_slfm_eval.py",
                 "--config", args.config,
@@ -51,17 +51,36 @@ def main() -> None:
     for job in jobs:
         label = str(job["noise_level"]).replace(".", "p")
         summary_path = Path("results/graph_flow/v2") / (
-            f"noise_recovery_v1/noise{label}_seed{job['seed']}/summary.json"
+            f"{output.name}/noise{label}_seed{job['seed']}/summary.json"
         )
         payload = json.loads(summary_path.read_text())
+        tasks = payload.get("tasks", [])
+        complete = [row for row in tasks if row.get("status") == "complete"]
+        best_r2 = sorted(
+            float(row.get("evaluation", {}).get("r2", -1.0)) for row in complete
+        )
+        median = (
+            best_r2[len(best_r2) // 2] if len(best_r2) % 2
+            else sum(best_r2[len(best_r2) // 2 - 1: len(best_r2) // 2 + 1]) / 2.0
+        ) if best_r2 else -1.0
+        # Same row schema as the external-baseline
+        # noise_recovery_summary.json (plus seed / SLFM-specific extras).
         rows.append({
             "method": "slfm",
             "noise_level_rms": job["noise_level"],
             "seed": job["seed"],
-            "n_records": payload.get("complete_task_count", 0),
+            "n_records": len(tasks),
+            "n_ok": len(complete),
             "r2_mean": payload.get("refined_mean_best_r2", -1.0),
+            "r2_median": median,
             "recovery_r2_gt_0_95": payload.get("refined_success_rate", 0.0),
+            "valid_rate": sum(
+                float(row.get("refined", {}).get("valid_rate", 0.0))
+                for row in complete
+            ) / max(len(complete), 1),
+            "skeleton_match_rate": payload.get("skeleton_match_rate", None),
             "off_library_win_rate": payload.get("off_library_win_rate", 0.0),
+            "source_file": str(summary_path),
         })
     (output / "noise_recovery_summary.json").write_text(json.dumps(rows, indent=2))
 
