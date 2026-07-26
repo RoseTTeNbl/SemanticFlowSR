@@ -14,6 +14,50 @@ from semflow_sr.graph_flow.mainline.data_loading import load_task_caches
 from semflow_sr.graph_flow.mainline.on_policy_semantic_reference import (
     train_on_policy_semantic_reference,
 )
+from semflow_sr.graph_flow.mainline.support_search import (
+    expression_structure_metrics,
+)
+from semflow_sr.eval.symbolic_metrics import with_skeleton_metrics
+from scripts.run_semantic_task_refinement import _normalized_expression
+
+
+def _enrich_structural(result: dict, cache) -> None:
+    """Attach GT-comparison structural metrics to every metric block."""
+    ground_truth = str(
+        (getattr(cache, "diagnostics", {}) or {}).get("ground_truth", "")
+        or getattr(cache, "expression", "")
+        or ""
+    )
+    for block in ("task_metrics", "baseline_task_metrics"):
+        for metric in result.get(block) or []:
+            samples = metric.get("samples") or []
+            scored = [item for item in samples if item.get("expression")]
+            if not scored:
+                continue
+            best = max(scored, key=lambda item: float(item["r2"]))
+            metric["best_expression"] = best["expression"]
+            metric["complexity_best"] = expression_structure_metrics(
+                best["expression"],
+            )
+            if not ground_truth:
+                continue
+            enriched = with_skeleton_metrics({
+                "ground_truth": _normalized_expression(
+                    ground_truth, cache.num_vars,
+                ),
+                "expression": _normalized_expression(
+                    best["expression"], cache.num_vars,
+                ),
+            })
+            metric["gt_expression"] = ground_truth
+            for key in (
+                "skeleton_match", "simplified_symbolic_equivalence",
+                "operator_dependency_match", "structural_metric_status",
+                "formula_bleu", "formula_token_accuracy",
+                "formula_edit_distance",
+            ):
+                if key in enriched:
+                    metric[key] = enriched[key]
 
 
 def main() -> None:
@@ -110,6 +154,7 @@ def main() -> None:
         task_stage["run_tag"] = f"task_{int(args.task_offset) + index:03d}"
         try:
             result = train_on_policy_semantic_reference(task_cfg)
+            _enrich_structural(result, cache)
             records.append({"task_id": str(cache.task_id), "status": "complete", **result})
         except Exception as error:  # Keep the remaining deployment tasks auditable.
             records.append({

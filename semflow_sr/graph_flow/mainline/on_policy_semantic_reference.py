@@ -879,6 +879,10 @@ def _task_eval(
             cache.x, cache.y, coefficient_steps=8,
         ) for index in range(len(source))
     ]
+    support_fibers = {
+        tuple(int(value) for value in row)
+        for row in support.choices.detach().cpu().tolist()
+    }
     r2 = [float(item.fitted_r2) for item in candidates]
     return {
         "task_id": str(cache.task_id),
@@ -902,8 +906,25 @@ def _task_eval(
         "support_success": bool(
             support_best_r2 is not None and float(support_best_r2) > 0.95
         ),
+        "off_library_rate": (
+            sum(
+                tuple(item.choices) not in support_fibers for item in candidates
+            ) / max(len(candidates), 1)
+        ),
+        "off_library_win": bool(
+            support_best_r2 is not None and any(
+                tuple(item.choices) not in support_fibers
+                and float(item.fitted_r2) > float(support_best_r2)
+                for item in candidates
+            )
+        ),
         "samples": [
-            {"r2": float(item.fitted_r2), "valid": bool(item.valid), "expression": item.expression}
+            {
+                "r2": float(item.fitted_r2),
+                "valid": bool(item.valid),
+                "expression": item.expression,
+                "off_library": bool(tuple(item.choices) not in support_fibers),
+            }
             for item in candidates
         ],
     }
