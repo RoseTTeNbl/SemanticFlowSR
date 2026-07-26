@@ -274,14 +274,19 @@ affine/LM 拟合后的值，不另设 r2_affine_refit 列，论文口径需注�
 汇总行 schema 已对齐 `noise_recovery_summary.json`（基线数据用
 external_baselines_medium，reduced 已退化禁用）。
 
-消融（Phase 4，2026-07-27 重设计，方法级三组 vs 主线；命名禁用内部 A/B 代号）：
+消融（Phase 4，2026-07-27 重设计 v2，作者追加裁定：**消融数据必须进正文**
+（审稿人不看附录）；去-latent 组必须**自训**；另两组明说是**推理侧消融**）：
 
-**主表三组（full1600 尺度，全 GT-free，同任务集，Phase 2 一并执行）**
-1. **No-latent / Simplex-FM（去语义 latent，场自训）**：同一 stage0 trunk
-   （1600 任务 simplex 桥匹配训练出来的场），无 chart/无引导/无 bank/无适配，
-   同粒子预算 rollout→decode→LM→best-of-N。回答"语义 latent 几何是不是核心"。
-   注：去 latent 必然连带去 bank/tilt（它们是 latent 构造物），设计上如实声明。
-   gate 尺度预览：unguided 0.596 vs guided 0.765。
+**主表三组（正文表，全 GT-free，同任务集）**
+1. **No-latent / RLFM-on-simplex（去语义 latent，自训场，作者指定框架）**：
+   `configs/baselines/graph_rlfm_simplex_depthbal.yaml` + `train_graph_rlfm.py`——
+   与主线同数据（depthbalanced 1600）/同图/同模型容量（hidden128/probe8/msg4），
+   仅目标不同：reward-posterior RLFM 直接在 simplex 上训练，无任何语义 chart；
+   GT 仅按 RLFM 基线声明的 train-only warm-start 协议使用。
+   **训练已启动（2026-07-27，GPU1，结果 results/graph_flow/baselines/rlfm_simplex/）**。
+   评估：GT-free 部署仪器的无引导口径（`baseline_task_metrics`，target=None，
+   不加 head），与主线同 16+任务。训练侧对比记录：其 runner train_curve/diagnostics
+   vs 主线 stage_curve.json，两者都保留原始文件（论文可画训练侧对比）。
 2. **Search-only（去流）**：`scripts/run_search_only_baseline.py`——CEM 从 grammar
    先验源出发（不用 reference endpoints）+ 同预算 GP，零传输。回答"SLFM 是不是
    只是它的搜索子程序"。**gate 尺度 16 任务结果（2026-07-27）**：
@@ -293,11 +298,39 @@ external_baselines_medium，reduced 已退化禁用）。
    疑与 bank 32 模多样性截断有关）。→ 叙事：流的价值在难尾部与离库，
    不在已可搜索区间；SR.95 单指标会低估方法，报表需同时给均值与计数。
    聚合器已加 system_best_r2_mean / system_best_gt_095 字段。
-3. **No-adaptation（去奖励适配）**：完整 SLFM 但 refinement_rounds=0
+3. **No-adaptation（去奖励适配，推理侧）**：完整 SLFM 但 refinement_rounds=0
    （无 Gibbs tilt/ESS 退火/support refresh）。回答"奖励适配支柱的增益"，
    为 §3 tilt calculus 提供实验支撑。依赖 P1 接线（见下）。
    同批附带 One-particle（N=1）诊断 run（eval 链现成旗标）；若其效应量超过
-   三组之一，可按证据置换进主表。
+   三组之一，可按证据置换进主表。组 2/3 在论文中明确声明为**推理侧消融**
+   （场不重训），组 1 为训练侧消融（场自训）——作者已定口径。
+
+**指标收集清单（作者要求全量，可能全部用到）**：
+- 每任务 t-曲线（评估仪器已落盘 `trajectory` 字段，含引导与无引导两版）：
+  t / bank_ess_mean / dominant_fiber_mass_mean(+over_half_fraction) /
+  row_entropy_mean / latent_target_distance_mean / latent_step_cosine_mean。
+- 终量：best/pop/SR.95/system 口径、support ceiling、realization、加权秩、
+  uniform ESS、bank 来源、valid、skeleton/结构指标（eval 链）、
+  dominant_fiber_hit、latent terminal 诊断。
+- 训练侧：主线 stage_curve.json（exchange_loss/cos_active/ESS/active_frac 逐步）
+  vs RLFM-simplex 的 runner 训练曲线——原始文件全部保留不删。
+
+**摘要口径（"轻量 task-adaptation"）的表述纪律**：不得写"残差无用"。
+正面表述：解析实现已把 exchange 目标的可达最优基本取满（gate 尺度 512 条解码
+仅 2 条不同；加权实现率 1.05），学习组件被**刻意设计为轻量**（零初始化、
+范数 cap 0.5）——这给部署性能一个解析下界；全局大步训练残差反而破坏该下界
+（0.765→0.676），支持轻量设计选择。"轻量 task-adaptation"的实体 =
+(i) 零参数 Gibbs tilt/ESS 退火 + (ii) 任务局部残差微调（每任务 ~100 步只动 head，
+从解析初始化出发）——pilot `task_adapt_from_analytic` 运行中，出数后引用。
+
+**评估时拿更强 task 分数的方法设计（S1–S4，逐项 pilot 后组合）**：
+- S1 任务局部残差适配（从解析初始化）：每任务重置残差为零、在自身观测 bank 上
+  100 步 exchange 微调——残差角色改为"任务适配容量"而非全局泛化。pilot 已启动。
+- S2 提案并集 bank：CEM(flow endpoints) ∪ CEM(grammar sources) ∪ GP——
+  search-only 在 t11/t14 的反超说明两种种子互补，纯搜索侧改进（如实标注），
+  预期修复 SR.95 计数并抬 system 均值至 ≥0.87。
+- S3 轨迹快照解码：沿轨迹多个 t 解码取最优（trajectory 已记录，扩展解码即可）。
+- S4 P1 接线后的完整 tilt 轮（Algorithm 2 本体）。
 
 **附录/机制证据（gate100 尺度，2026-07-27 已跑完）**：
 `results/graph_flow/v2/ablation_gate100_gtfree/ablation_summary.json`（含 paper_name）。
