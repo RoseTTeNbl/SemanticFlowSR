@@ -77,8 +77,10 @@ def main() -> None:
         sources = sample_grammar_sources(
             spec, int(stage.get("proposal_particles", 32)), generator,
         )
+        # CEM's internal samplers expect CPU endpoint states (the trainer's
+        # rollout hands them over on CPU as well).
         cem_family = search_analytic_endpoint_family(
-            spec, sources.to(device), cache.x, cache.y, device,
+            spec, sources.cpu(), cache.x, cache.y, device,
             seed=seed + 104729 * task_index,
             probe_count=int(stage.get("proposal_probe_count", 32)),
             bootstrap_views=int(stage.get("proposal_bootstrap_views", 12)),

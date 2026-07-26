@@ -274,20 +274,37 @@ affine/LM 拟合后的值，不另设 r2_affine_refit 列，论文口径需注�
 汇总行 schema 已对齐 `noise_recovery_summary.json`（基线数据用
 external_baselines_medium，reduced 已退化禁用）。
 
-消融（Phase 4）分两层：
-- **机制消融族（gate100 尺度，已在跑，2026-07-27，GPU0 顺序，~3h）**：
-  `scripts/run_gtfree_ablation_family.py` → `results/graph_flow/v2/ablation_gate100_gtfree/`，
-  16 个 test 任务 × 4 变体全 GT-free（reference_cem_gp，steps=0）：
-  ab_geomean（完整）/ ab_product_eval（同 ckpt 关长度归一=B 的 eval 消融）/
-  a_product（A-only ckpt）/ mirror_only（旧场+零初始化 head=解析引导无学习 residual）；
-  每 run 自带 baseline_task_metrics（target=None）= trunk 无引导对照 ⇒ 每任务 6 个对照点。
-  过程指标：per-task support ceiling / realization ratio / bank 加权秩 / uniform ESS /
-  bank 来源计数 / valid rate，聚合在 ablation_summary.json（每个变体跑完即增量更新）。
-  full1600 完成后同脚本换 --reference 即可升级到全量尺度。
-- **eval 侧消融（等 full1600 checkpoint）**：SLFM-noGP（support 去 GP）/ SLFM-1P /
-  SLFM-noAdapt / SLFM-coord（Cov_w[z,R] vs a_y）。
-  注意：`run_slfm_eval` 链路的 rollout 目前不喂 correction_features（head 会静默），
-  对 head 模型必须先接线或改用部署 gate 仪器——接线是 P1 待办。
+消融（Phase 4，2026-07-27 重设计，方法级三组 vs 主线；命名禁用内部 A/B 代号）：
+
+**主表三组（full1600 尺度，全 GT-free，同任务集，Phase 2 一并执行）**
+1. **No-latent / Simplex-FM（去语义 latent，场自训）**：同一 stage0 trunk
+   （1600 任务 simplex 桥匹配训练出来的场），无 chart/无引导/无 bank/无适配，
+   同粒子预算 rollout→decode→LM→best-of-N。回答"语义 latent 几何是不是核心"。
+   注：去 latent 必然连带去 bank/tilt（它们是 latent 构造物），设计上如实声明。
+   gate 尺度预览：unguided 0.596 vs guided 0.765。
+2. **Search-only（去流）**：`scripts/run_search_only_baseline.py`——CEM 从 grammar
+   先验源出发（不用 reference endpoints）+ 同预算 GP，零传输。回答"SLFM 是不是
+   只是它的搜索子程序"。16 任务 gate 尺度 run 已启动。
+3. **No-adaptation（去奖励适配）**：完整 SLFM 但 refinement_rounds=0
+   （无 Gibbs tilt/ESS 退火/support refresh）。回答"奖励适配支柱的增益"，
+   为 §3 tilt calculus 提供实验支撑。依赖 P1 接线（见下）。
+   同批附带 One-particle（N=1）诊断 run（eval 链现成旗标）；若其效应量超过
+   三组之一，可按证据置换进主表。
+
+**附录/机制证据（gate100 尺度，2026-07-27 已跑完）**：
+`results/graph_flow/v2/ablation_gate100_gtfree/ablation_summary.json`（含 paper_name）。
+16 test 任务，同 support 天花板 0.839，结论：
+- 引导消融：unguided 0.596 → +解析引导 0.765（实现率 0.82→1.05）。
+- bank 几何消融：tempered→likelihood 权重，加权秩 7.79→2.67、best 0.765→0.711、
+  pop 0.286→0.217；训练侧/评估侧关闭结果一致（0.711/0.711）⇒ 几何在两侧都要开。
+- **residual 消融（重要）**：mirror_only（零初始化残差）≈ 训练过的 head
+  （0.765/0.765，pop 0.288/0.286）——gate100 尺度下部署收益全部来自零参数解析组件
+  （mirror score + tempered 几何），**学习 residual 贡献≈0**。
+  ⇒ full1600（3000 步×1600 任务）checkpoint 与 mirror_only 的同口径对比
+  是"学习是否在部署中起作用"的判定实验，Phase 2 第一优先。
+
+**P1 接线（Phase 2 前置）**：`run_slfm_eval` 链 rollout 不喂 correction_features
+（head 静默），须接线后才能跑组 3 与主评估。
 
 诊断图（Phase 5）：β 扫描下 off-library win rate（**论文核心图**，区分"生成"与"重排序"叙事）、
 ESS-时间曲线、终末 fiber mass 分布、flow_marginal_gain 分布、latent-cosine-vs-σ 退化曲线、修复版轨迹图。
