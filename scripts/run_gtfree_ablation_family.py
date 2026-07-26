@@ -83,6 +83,13 @@ def aggregate(root: Path) -> dict:
         ]
         ceilings = [item.get("support_best_r2") for item in adapted]
         bests = [item.get("best_r2") for item in adapted]
+        # Algorithm-2 answer convention: the system returns the best member
+        # of bank ∪ decoded particles, so the headline metric is their max.
+        system_bests = [
+            max(value for value in pair if value is not None)
+            if any(value is not None for value in pair) else None
+            for pair in zip(ceilings, bests)
+        ]
         table.append({
             "variant": tag,
             "paper_name": paper_name,
@@ -96,6 +103,10 @@ def aggregate(root: Path) -> dict:
             "best_r2_mean": _mean(bests),
             "best_gt_095": sum(
                 1 for value in bests if value is not None and value > 0.95
+            ),
+            "system_best_r2_mean": _mean(system_bests),
+            "system_best_gt_095": sum(
+                1 for value in system_bests if value is not None and value > 0.95
             ),
             "population_mean_r2": _mean(
                 [item.get("population_mean_r2") for item in adapted]

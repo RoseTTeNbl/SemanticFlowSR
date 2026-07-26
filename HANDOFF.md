@@ -284,7 +284,15 @@ external_baselines_medium，reduced 已退化禁用）。
    gate 尺度预览：unguided 0.596 vs guided 0.765。
 2. **Search-only（去流）**：`scripts/run_search_only_baseline.py`——CEM 从 grammar
    先验源出发（不用 reference endpoints）+ 同预算 GP，零传输。回答"SLFM 是不是
-   只是它的搜索子程序"。16 任务 gate 尺度 run 已启动。
+   只是它的搜索子程序"。**gate 尺度 16 任务结果（2026-07-27）**：
+   search-only 0.777 均值 / 10↑0.95；SLFM 系统口径（bank∪粒子取 max，
+   即 Algorithm 2 的返回约定）0.869 / 8↑0.95。拆解：均值优势全部来自难任务尾部
+   （task0 0.487 vs 0.090、task7 0.669 vs 0.285、task15 0.559 vs 0.118，
+   且 task0/15 flow 解码超过自身 bank 天花板=离库证据）；易任务打平；
+   SR.95 计数被 task11/14 两个中档任务反超（语法种子 CEM 越线、flow 链没有，
+   疑与 bank 32 模多样性截断有关）。→ 叙事：流的价值在难尾部与离库，
+   不在已可搜索区间；SR.95 单指标会低估方法，报表需同时给均值与计数。
+   聚合器已加 system_best_r2_mean / system_best_gt_095 字段。
 3. **No-adaptation（去奖励适配）**：完整 SLFM 但 refinement_rounds=0
    （无 Gibbs tilt/ESS 退火/support refresh）。回答"奖励适配支柱的增益"，
    为 §3 tilt calculus 提供实验支撑。依赖 P1 接线（见下）。
