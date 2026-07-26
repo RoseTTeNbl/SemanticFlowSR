@@ -205,8 +205,11 @@ def _mc_supports_for_packed_state(
 def _support_for_task(
     cache, spec, semantic_encoder, device, stage, *, solver_payload=None,
     proposal_candidates=(), gp_candidates=(), gp_diagnostics=None,
+    support_source=None,
 ):
-    support_source = str(stage.get("support_source", "bootstrap"))
+    support_source = str(
+        support_source or stage.get("support_source", "bootstrap")
+    )
     solver_family = ()
     if solver_payload is not None:
         solver_family = compile_endpoint_family(
@@ -939,11 +942,23 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
     elif initial and Path(initial).exists():
         model = load_reference_checkpoint(initial, device)
         if train_mode == "correction_head":
-            correction = model.add_correction(
-                kind=str(stage.get("correction_kind", "graph_message")),
-                message_layers=int(stage.get("correction_message_layers", 2)),
-            ).to(device)
-            correction.output_gain = float(stage.get("correction_gain", 8.0))
+            requested_kind = str(stage.get("correction_kind", "graph_message"))
+            existing = model.corrections[-1] if len(model.corrections) else None
+            if (
+                existing is not None
+                and str(getattr(existing, "correction_type", "")) == requested_kind
+            ):
+                # A promoted stage-1 checkpoint already ends with a head of
+                # the requested kind. Reuse it: stacking a second mirror head
+                # would double the analytic velocity and corrupt both
+                # evaluation and task-local finetuning.
+                correction = existing
+            else:
+                correction = model.add_correction(
+                    kind=requested_kind,
+                    message_layers=int(stage.get("correction_message_layers", 2)),
+                ).to(device)
+                correction.output_gain = float(stage.get("correction_gain", 8.0))
             for parameter in model.parameters():
                 parameter.requires_grad_(False)
             for parameter in correction.parameters():
@@ -976,14 +991,46 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
         checkpoint_load_audit, indent=2,
     ))
     bank_progress_path = out / "bank_build_progress.json"
-    records = []
+    # Validation charts must never contain GT-derived fibers: a bank holding
+    # the ground-truth route lets the flow "discover" the answer it was
+    # handed, so every reported gate would be an oracle score. Training banks
+    # may keep GT bootstrap (train-time supervision); held-out banks are
+    # built from observation-only sources (reference rollouts / CEM / GP).
+    validation_support_source = str(stage.get(
+        "validation_support_source", "reference_cem_gp",
+    ))
+    if (
+        validation_support_source in {"bootstrap", "bootstrap_gp"}
+        and not bool(stage.get("allow_gt_validation", False))
+    ):
+        raise ValueError(
+            "validation_support_source must be observation-only "
+            "(reference_cem / reference_cem_gp); GT bootstrap fibers in a "
+            "held-out chart make the gate an oracle measurement. Set "
+            "allow_gt_validation: true only for mechanism diagnostics."
+        )
+    if bool(stage.get("evaluate_all_tasks", False)):
+        validation_cache_ids = {str(cache.task_id) for cache in caches}
+    else:
+        designated = max(
+            1, min(int(stage.get("validation_tasks", 4)), max(len(caches) // 4, 1)),
+        )
+        validation_cache_ids = {
+            str(cache.task_id) for cache in caches[-designated:]
+        }
+    train_records = []
+    heldout_records = []
     proposal_generator = torch.Generator().manual_seed(seed + 22039)
     for cache_index, cache in enumerate(caches):
+        is_validation = str(cache.task_id) in validation_cache_ids
+        task_support_source = (
+            validation_support_source if is_validation else support_source
+        )
         spec = _spec(cache, graph_cfg)
         proposal_candidates = ()
         gp_candidates = ()
         gp_diagnostics = {}
-        if support_source in {"reference_cem", "reference_cem_gp"}:
+        if task_support_source in {"reference_cem", "reference_cem_gp"}:
             proposal_sources = sample_grammar_sources(
                 spec, int(stage.get("proposal_particles", 32)), proposal_generator,
             )
@@ -993,7 +1040,7 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
             )
             proposal_family = search_analytic_endpoint_family(
                 spec, proposal_endpoints, cache.x, cache.y, device,
-                seed=seed + 104729 * len(records),
+                seed=seed + 104729 * cache_index,
                 probe_count=int(stage.get("proposal_probe_count", 32)),
                 bootstrap_views=int(stage.get("proposal_bootstrap_views", 12)),
                 bootstrap_fraction=float(stage.get("proposal_bootstrap_fraction", 0.60)),
@@ -1009,10 +1056,10 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
                 top_k=int(stage.get("max_support_modes", 16)),
             )
             proposal_candidates = proposal_family.candidates
-        if support_source in {"reference_cem_gp", "bootstrap_gp"}:
+        if task_support_source in {"reference_cem_gp", "bootstrap_gp"}:
             gp_family = search_fast_gp_endpoint_family(
                 spec, cache.x, cache.y,
-                seed=seed + 130363 * len(records),
+                seed=seed + 130363 * cache_index,
                 candidate_count=int(stage.get("gp_candidate_count", 16)),
                 restarts=int(stage.get("gp_restarts", 2)),
                 generations=int(stage.get("gp_generations", 3)),
@@ -1032,27 +1079,36 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
             proposal_candidates=proposal_candidates,
             gp_candidates=gp_candidates,
             gp_diagnostics=gp_diagnostics,
+            support_source=task_support_source,
         )
         if support is not None:
-            records.append((cache, spec, support, metadata))
+            if is_validation:
+                # GT bridge endpoints must not leak into held-out records
+                # even as unused metadata.
+                metadata["bridge_candidates"] = ()
+                heldout_records.append((cache, spec, support, metadata))
+            else:
+                train_records.append((cache, spec, support, metadata))
         bank_progress_path.write_text(json.dumps({
             "processed_tasks": cache_index + 1,
             "input_tasks": len(caches),
-            "usable_banks": len(records),
+            "usable_banks": len(train_records) + len(heldout_records),
+            "usable_validation_banks": len(heldout_records),
             "latest_task_id": str(cache.task_id),
             "latest_gp_diagnostics": gp_diagnostics,
         }, indent=2))
+    records = train_records + heldout_records
     if not records:
         raise RuntimeError("no task has a usable high-quality complete-route support bank")
-    if bool(stage.get("evaluate_all_tasks", False)):
-        train_records = []
-        heldout_records = records
-    else:
-        validation_count = max(
-            1, min(int(stage.get("validation_tasks", 4)), max(len(records) // 4, 1)),
+    if not heldout_records:
+        raise RuntimeError(
+            "no designated validation task produced a usable observation-only "
+            "support bank; the gate cannot be measured"
         )
-        train_records = records[:-validation_count] or records
-        heldout_records = records[-validation_count:]
+    if not bool(stage.get("evaluate_all_tasks", False)) and not train_records:
+        # Single-task adaptation runs (deployment gate) train on the same
+        # observation-only bank they are measured on.
+        train_records = heldout_records
     baseline_task_metrics = []
     if bool(stage.get("evaluate_baseline", False)) and initial and Path(initial).exists():
         baseline_model = load_reference_checkpoint(initial, device).eval()
@@ -1574,17 +1630,21 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
         "stage_curve": curve,
         "step_p95_seconds": sorted(durations)[min(int(0.95 * len(durations)), len(durations) - 1)] if durations else 0.0,
         "checkpoint": None if profile_only else str(out / "reference_flow.pt"),
-        # This branch is a mechanism gate: held-out charts are still built
-        # with train-cache/bootstrap routes. A separate proposal-only run is
-        # required before reporting GT-free inference performance.
         "support_source": str(stage.get("support_source", "bootstrap")),
+        "validation_support_source": validation_support_source,
+        "validation_task_ids": [
+            str(item[0].task_id) for item in heldout_records
+        ],
+        "train_support_gt_bootstrap": support_source in {"bootstrap", "bootstrap_gp"},
+        # A gate is oracle-tainted whenever GT-derived fibers can enter the
+        # held-out charts; training banks may keep GT bootstrap.
+        "validation_gt_free": validation_support_source not in {"bootstrap", "bootstrap_gp"},
+        "gt_inference": validation_support_source in {"bootstrap", "bootstrap_gp"},
         "latent_target_law": (
             "observed_target_projective_embedding"
             if target_mode == "analytic_target"
             else "independent_gibbs_endpoint_samples"
         ),
-        "oracle_support_gate": str(stage.get("support_source", "bootstrap")) == "bootstrap",
-        "gt_inference": str(stage.get("support_source", "bootstrap")) == "bootstrap",
     }
     if not profile_only:
         (out / "summary.json").write_text(json.dumps(summary, indent=2))

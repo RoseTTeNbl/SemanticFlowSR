@@ -198,17 +198,29 @@ ESS 2.33→5.98、population 29.7%→50.8%、8/8 best R²>0.95、gate False→Tr
 `(1-w)·bridge + w·exchange` 中 ramp 只等效缩放 exchange 步长。Stage 1 正式定性为
 纯 exchange 训练（代码注释已声明）。若未来做 full-field 变体，此混合语义需重新设计。
 
-**边界**：本轮 gate 的 bank 来源 gp 201 / reference_cem 0 / other 28，
-support_expansion_generated 全 0——是机制验证，不是 GT-free 部署分数。
-off_library_win_rate / skeleton / complexity 由部署 test gate 产出。
+**硬规则（2026-07-27 起生效，作者裁定）**：**任何报告的 gate/验证分数不得使用含
+GT bootstrap fiber 的 support bank**——bank 里有 GT 派生 fiber 等于把答案递进选择集
+（本轮 gate 所有任务 support_best_r2=1.0 即证据），best R²=1.0 只说明选中了递进来的答案。
+GT bootstrap 仅限训练 bank（训练监督合法）；推理/验证 support 只能来自观测：
+reference rollout + CEM + **GP（允许进测试链，作者裁定）**。
+上表 A/A+B 数字因此**降级为机制口径**（证明接线+权重修复有效，A/B 对比同污染故内部有效），
+不得作为能力数字引用。仪器已修：trainer 新增 `validation_support_source`
+（默认 `reference_cem_gp`，held-out bank 一律观测来源，bootstrap 验证默认 raise）、
+`gt_inference` 标签改为如实反映验证口径（旧标签把 bootstrap_gp 错标为非 GT 推理）、
+initial checkpoint 已含同类 head 时复用而非叠加（叠加会使解析 mirror 速度加倍，
+此前部署 gate 对 stage1 checkpoint 是坏仪器）。audit 脚本已加对应断言。
 
 ## 8. 当前进度（2026-07-26 深夜）
 
 - 运行态：full1600 Stage1-only 在物理 GPU 1（PID 1015922，
   `exchange_reference_v2_stage1_conditioned_geomean_full1600_gpu1`，3000 步，
-  warm-start 旧健康场）。bank 构建进度看 `bank_build_progress.json`；
-  日志是块缓冲，不实时。判据：3000 步内 cosine_active 不持续退化、ESS 维持、
-  validation gate 通过。
+  warm-start 旧健康场；bank 已建完 1600/1600、1596 可用）。
+  **注意：该进程的内存代码早于 GT-free 验证修复，其 summary 的 validation 段
+  是 oracle 口径（bank 含 GT），只能看训练曲线（cosine_active/ESS/exchange_loss），
+  正式判定一律用 GT-free 部署 gate。**
+- GT-free 重测进行中：A+B gate checkpoint 在 test split 8 任务上以
+  `reference_cem_gp` 支持链纯评估（steps=0，GPU0），结果写
+  `results/graph_flow/v2/exchange_gtfree_eval_gate100_stage1AB/summary.json`。
 - 仓库：主线代码已全部入 git（此前 trainer/入口/配置/评估脚本均未跟踪）。
   `pytest -q` = 主线 138 tests；历史线测试标记 `legacy`（`pytest -m legacy`）。
   历史脚本移至 `scripts/legacy/`；旧 rlfm 结果与 semantic_condition 汇总
@@ -225,7 +237,9 @@ off_library_win_rate / skeleton / complexity 由部署 test gate 产出。
 
 主评估（Phase 2）：SymbolicGPT-DB test 200 任务 + SR-bench 34（Nguyen12/Jin6/Constant8/Livermore8）。
 配置：32 粒子、16 步 rollout、3 轮适配、analytic 目标、ESS 退火 0.50→0.20→0.05、β_max 128、
-support 仅 reference+自有 CEM（**测试链路零外部求解器**；GP 仅训练期加速 endpoint）。
+support = reference rollout + 自有 CEM + **GP（作者 2026-07-27 裁定：GP 可进测试链，
+它只拟合观测；GT 永远不可进任何评估 support）**。论文写法上 GP 属于 proposal 机制，
+须在 §5 声明其预算。
 
 每任务记录（`run_semantic_task_refinement` 已实现落盘，字段名以代码为准）：
 `evaluation.{r2, r2_mean, sr_0_95, off_library_rate, off_library_win_rate,

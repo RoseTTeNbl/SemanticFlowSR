@@ -159,6 +159,8 @@ on_policy_reference_stage:
   checkpoint_every: 100
   log_every: 20
   validation_tasks: 8
+  # Held-out charts are observation-only; GT bootstrap is train-bank only.
+  validation_support_source: reference_cem_gp
   validation_particles: 32
   validation_ode_steps: 16
   gate_task_success: 0.50

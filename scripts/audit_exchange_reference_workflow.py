@@ -49,6 +49,18 @@ def main() -> None:
         errors.append("promoted Stage 1 must use geometric-mean route likelihood")
     if stage.get("exchange_estimator") != "analytic_bank":
         errors.append("promoted Stage 1 must use analytic_bank exchange")
+    validation_source = str(stage.get(
+        "validation_support_source", "reference_cem_gp",
+    ))
+    if validation_source in {"bootstrap", "bootstrap_gp"}:
+        errors.append(
+            "validation_support_source must be observation-only; GT bootstrap "
+            "fibers in held-out charts make every gate an oracle score"
+        )
+    if bool(stage.get("allow_gt_validation", False)):
+        errors.append(
+            "allow_gt_validation must stay disabled for promoted workflows"
+        )
     if not checkpoint.is_file():
         errors.append(f"missing Stage-0 checkpoint: {checkpoint}")
     if not semantic_checkpoint.is_file():
@@ -76,6 +88,7 @@ def main() -> None:
         "stage1_correction_kind": stage.get("correction_kind"),
         "stage1_exchange_estimator": stage.get("exchange_estimator"),
         "stage1_support_length_normalize": stage.get("support_length_normalize"),
+        "stage1_validation_support_source": validation_source,
         "errors": errors,
     }
     print(json.dumps(report, indent=2))
