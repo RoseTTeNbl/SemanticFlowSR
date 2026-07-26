@@ -772,6 +772,54 @@ def _task_eval(
     source = sample_grammar_sources(spec, int(particles), generator)
     batch = pack_graphs([spec] * len(source), device=device)
     sphere = probability_to_sphere(batch, source.flatten().to(device))
+
+    def _state_diagnostics(current_sphere, previous_states):
+        """Per-t evaluation curve: latent tracking + bank/state statistics."""
+        probability = sphere_to_probability(batch, current_sphere)
+        states = []
+        ess = []
+        dominant = []
+        row_entropy = []
+        for index in range(len(source)):
+            begin = index * spec.num_edges
+            end = begin + spec.num_edges
+            local = probability[begin:end]
+            state, weight = finite_support_semantic_state(spec, local, support)
+            states.append(state.detach().float().cpu())
+            ess.append(float(1.0 / weight.square().sum().clamp_min(1.0e-30)))
+            dominant.append(float(weight.max()))
+            entropies = []
+            for row in range(spec.num_rows):
+                row_begin = int(spec.row_ptr[row])
+                row_end = int(spec.row_ptr[row + 1])
+                mass = local[row_begin:row_end].clamp_min(1.0e-12)
+                entropies.append(float(-(mass * mass.log()).sum()))
+            row_entropy.append(sum(entropies) / max(len(entropies), 1))
+        record = {
+            "bank_ess_mean": sum(ess) / len(ess),
+            "dominant_fiber_mass_mean": sum(dominant) / len(dominant),
+            "dominant_fiber_mass_over_half_fraction": (
+                sum(value > 0.5 for value in dominant) / len(dominant)
+            ),
+            "row_entropy_mean": sum(row_entropy) / len(row_entropy),
+        }
+        if target is not None:
+            distances = []
+            cosines = []
+            for index, state in enumerate(states):
+                goal = torch.as_tensor(particle_targets[index]).float().flatten()
+                distances.append(float((goal - state).norm()))
+                if previous_states is not None:
+                    motion = state - previous_states[index]
+                    direction = goal - previous_states[index]
+                    cosines.append(float(
+                        (motion * direction).sum()
+                        / (motion.norm() * direction.norm()).clamp_min(1.0e-8)
+                    ))
+            record["latent_target_distance_mean"] = sum(distances) / len(distances)
+            if cosines:
+                record["latent_step_cosine_mean"] = sum(cosines) / len(cosines)
+        return record, states
     context = GraphTaskContext.from_tasks(
         [cache.x] * len(source), [cache.y] * len(source),
         probe_count=int(model.cfg.probe_count),
@@ -786,6 +834,8 @@ def _task_eval(
         particle_targets = [target[index % len(target)] for index in range(len(source))]
     else:
         particle_targets = [target] * len(source)
+    initial_record, previous_states = _state_diagnostics(sphere, None)
+    trajectory = [{"t": 0.0, **initial_record}]
     for index in range(int(ode_steps)):
         step_supports = [support] * len(source)
         if phi_estimator == "mc":
@@ -818,6 +868,10 @@ def _task_eval(
             batch, sphere, velocity_fn,
             index / max(int(ode_steps), 1), 1.0 / max(int(ode_steps), 1),
         )
+        step_record, previous_states = _state_diagnostics(sphere, previous_states)
+        trajectory.append({
+            "t": (index + 1) / max(int(ode_steps), 1), **step_record,
+        })
     probability = sphere_to_probability(batch, sphere).reshape(len(source), spec.num_edges).cpu()
     candidates = [
         evaluate_candidate(
@@ -828,6 +882,7 @@ def _task_eval(
     r2 = [float(item.fitted_r2) for item in candidates]
     return {
         "task_id": str(cache.task_id),
+        "trajectory": trajectory,
         "population_mean_r2": float(sum(r2) / max(len(r2), 1)),
         "best_r2": float(max(r2, default=0.0)),
         "success": bool(any(value > 0.95 for value in r2)),

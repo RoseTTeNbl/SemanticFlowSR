@@ -1,0 +1,80 @@
+# No-latent ablation arm: RLFM trained directly on the simplex, matched to
+# the SLFM mainline in data, graph, and model capacity. Only the objective
+# differs (reward-posterior RLFM; no semantic chart anywhere). Declared
+# train-only GT warm start follows the repository RLFM baseline protocol.
+seed: 20260727
+run_tag: rlfm_simplex_depthbal_1600
+results_root: results/graph_flow/baselines/rlfm_simplex
+cache_root: data/cache/graph_flow
+cache_tag: rlfm_simplex_depthbal_v1
+
+objective:
+  name: rlfm
+
+runtime:
+  device: cuda
+  torch_num_threads: 4
+  profile_steps: 20
+  profile_step_p95_limit: 60.0
+
+data:
+  root: data/generated/symbolicgpt_depthbalanced_2000_200_200
+  train_count: 2000
+  val_count: 200
+  test_count: 200
+  train_limit: 1600
+  test_limit: 200
+  num_vars_min: 1
+  num_vars_max: 5
+  num_points: 100
+  max_depth: 4
+  depth_balanced: true
+  seed: 20260718
+
+graph:
+  num_layers: 5
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+
+model:
+  hidden: 128
+  probe_count: 8
+  message_layers: 4
+  max_layers: 8
+  reachability_gate: false
+  reachability_feature: true
+  reachability_floor: 0.15
+  semantic_probability_threshold: 0.0001
+
+reference:
+  candidate_count: 32
+  candidate_sampler: structured
+  shared_bank_size: 32
+  shared_bank_seed: 20260718
+
+train:
+  epochs: 12
+  warm_start_epochs: 10
+  target_mode: complete_posterior
+  posterior_top_fraction: 0.10
+  posterior_temperature: 0.05
+  posterior_min_reward: 0.95
+  include_bootstrap_in_posterior: true
+  task_batch_size: 8
+  task_microbatch_size: 2
+  sources_per_task: 4
+  lr: 0.0001
+  refine_lr: 0.00002
+  reset_optimizer_at_refinement: true
+  grad_clip: 1.0
+  inactive_weight: 1.0
+  active_risk: trace
+  trace_risk_temperature: 0.1
+  reject_after_epoch: 3
+  reject_relative_loss_above: 1.0
+  checkpoint_every: 1
+  retain_epoch_checkpoints: true
+
+eval:
+  particles: 32
+  ode_steps: 16
+  train_diagnostic_tasks: 32

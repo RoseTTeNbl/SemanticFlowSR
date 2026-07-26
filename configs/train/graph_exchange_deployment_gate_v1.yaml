@@ -41,6 +41,9 @@ on_policy_reference_stage:
   correction_gain: 1.0
   residual_cap: 0.5
   target_norm_min: 0.05
+  # Task-local runs: an inactive exchange gate keeps the analytic behavior
+  # (zero loss, no update); it must not hard-fail a short adaptation.
+  exchange_inactivity_limit: 0
   steps: 100
   task_batch_size: 1
   rollout_steps: 16
