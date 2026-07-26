@@ -305,11 +305,17 @@ external_baselines_medium，reduced 已退化禁用）。
 - 引导消融：unguided 0.596 → +解析引导 0.765（实现率 0.82→1.05）。
 - bank 几何消融：tempered→likelihood 权重，加权秩 7.79→2.67、best 0.765→0.711、
   pop 0.286→0.217；训练侧/评估侧关闭结果一致（0.711/0.711）⇒ 几何在两侧都要开。
-- **residual 消融（重要）**：mirror_only（零初始化残差）≈ 训练过的 head
-  （0.765/0.765，pop 0.288/0.286）——gate100 尺度下部署收益全部来自零参数解析组件
-  （mirror score + tempered 几何），**学习 residual 贡献≈0**。
-  ⇒ full1600（3000 步×1600 任务）checkpoint 与 mirror_only 的同口径对比
-  是"学习是否在部署中起作用"的判定实验，Phase 2 第一优先。
+- **residual 消融 + 判定实验（已完成，结论明确）**：
+  gate100 尺度 mirror_only（零初始化残差）≈ 训练过的 head（0.765/0.765，512 条解码
+  只差 2 条）——残差没训动。**full1600 判定（2026-07-27，同 16 任务同口径）**：
+  3000 步训练后残差行为上激活了（逐任务 5–23/32 条解码改变），但**部署变差**：
+  best 0.765→0.676、pop 0.288→0.172、SR.95 持平 6/16；t14 灾难性塌到 0.065，
+  0 个任务变好。训练侧指标却是健康的（exchange_loss 收敛、cos_active 0.674）
+  ⇒ 训练目标进步 ≠ 部署进步。定性：**残差在 GT-bootstrap 训练 bank 分布上学到的
+  修正在 reference_cem_gp 部署 bank 上负迁移**（训练/部署 support 统计分布错配），
+  外加速度匹配目标与 t=1 解码质量的目标错配。
+  **当前测得的最优部署系统 = mirror_only 配置**：冻结 trunk + 解析 mirror + tempered
+  bank，correction 里零学习参数。
 
 **P1 接线（Phase 2 前置）**：`run_slfm_eval` 链 rollout 不喂 correction_features
 （head 静默），须接线后才能跑组 3 与主评估。
