@@ -210,6 +210,17 @@ reference rollout + CEM + **GP（允许进测试链，作者裁定）**。
 initial checkpoint 已含同类 head 时复用而非叠加（叠加会使解析 mirror 速度加倍，
 此前部署 gate 对 stage1 checkpoint 是坏仪器）。audit 脚本已加对应断言。
 
+## 7b. 算法框架冻结（2026-07-27）
+
+以下组件定为论文算法，**只修 bug 不改语义**（改动需重新过全套 gate）：
+固定语义 chart（JL r=128/p80）；几何平均 tempered bank 估计 ẑ/ŵ + 1/ℓ Jacobian；
+task-conditioned trunk（stage0 canonical causal bridge 预训练后冻结）；
+support-conditioned head（解析 mirror s_u + 零初始化 residual r_θ、cap 0.5）；
+纯 exchange 训练（u=(a_y−ẑ)/(1−t)，训练/部署同式）；replicator 精确步进；
+ESS 退火 Gibbs 适配；评估 support 协议 = reference+CEM+GP（观测），GT 永不入评估。
+判断依据：GT-free 重测显示 flow 在 support 可达处实现率 ≥0.93（6/8），
+失败集中在 support 发现天花板——剩余风险是数量级问题（多好），不是结构问题（是否成立）。
+
 ## 8. 当前进度（2026-07-26 深夜）
 
 - 运行态：full1600 Stage1-only 在物理 GPU 1（PID 1015922，
@@ -263,7 +274,20 @@ affine/LM 拟合后的值，不另设 r2_affine_refit 列，论文口径需注�
 汇总行 schema 已对齐 `noise_recovery_summary.json`（基线数据用
 external_baselines_medium，reduced 已退化禁用）。
 
-消融（Phase 4）：SLFM-noGP / SLFM-1P / SLFM-coord（Cov_w[z,R] vs a_y）/ SLFM-noAdapt / SLFM-GTref。
+消融（Phase 4）分两层：
+- **机制消融族（gate100 尺度，已在跑，2026-07-27，GPU0 顺序，~3h）**：
+  `scripts/run_gtfree_ablation_family.py` → `results/graph_flow/v2/ablation_gate100_gtfree/`，
+  16 个 test 任务 × 4 变体全 GT-free（reference_cem_gp，steps=0）：
+  ab_geomean（完整）/ ab_product_eval（同 ckpt 关长度归一=B 的 eval 消融）/
+  a_product（A-only ckpt）/ mirror_only（旧场+零初始化 head=解析引导无学习 residual）；
+  每 run 自带 baseline_task_metrics（target=None）= trunk 无引导对照 ⇒ 每任务 6 个对照点。
+  过程指标：per-task support ceiling / realization ratio / bank 加权秩 / uniform ESS /
+  bank 来源计数 / valid rate，聚合在 ablation_summary.json（每个变体跑完即增量更新）。
+  full1600 完成后同脚本换 --reference 即可升级到全量尺度。
+- **eval 侧消融（等 full1600 checkpoint）**：SLFM-noGP（support 去 GP）/ SLFM-1P /
+  SLFM-noAdapt / SLFM-coord（Cov_w[z,R] vs a_y）。
+  注意：`run_slfm_eval` 链路的 rollout 目前不喂 correction_features（head 会静默），
+  对 head 模型必须先接线或改用部署 gate 仪器——接线是 P1 待办。
 
 诊断图（Phase 5）：β 扫描下 off-library win rate（**论文核心图**，区分"生成"与"重排序"叙事）、
 ESS-时间曲线、终末 fiber mass 分布、flow_marginal_gain 分布、latent-cosine-vs-σ 退化曲线、修复版轨迹图。
