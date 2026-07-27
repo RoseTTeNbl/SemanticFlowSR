@@ -360,8 +360,21 @@ trunk checkpoint 没有 head 可静默：该链本来就是完整 Algorithm 2
 "轻量 task-adaptation" 的实验支撑 = tilt 轮（no_adapt vs main 同链对比）。
 残差 head 保留为训练侧机制研究对象与论文 floor 叙事的反证数据，不进部署主线。
 
-**当前跑分队列**：Classic-34 部署 gate（GPU0，进行中）→ run_slfm_eval main/no_adapt
-on Classic-34 → DB-200 → 噪声矩阵（σ×4 × 3 seeds）→ §5 数字回填。
+**Classic-34 正式分数（2026-07-27，部署 gate 管线，GT-free，34/34）**：
+system R²₊ 0.973 / SR.95 28/34=0.824 / flow best 0.941 / pop 0.663 /
+skeleton 5/34 / 离库胜 4 任务（Jin 3/6）/ C≈4.9（代码 cost 口径，
+**填表须按论文口径 div·trig=2, exp·log=3 重算**，代码 cost 表不同）。
+分 suite：Nguyen .994(11/12)、Jin .865(1/6)、Constant .996(8/8)、Livermore .998(8/8)。
+
+**管线判定（同 34 任务对照）**：老 refinement 链（run_slfm_eval，analytic teacher
++tilt）flow 0.868 且 main≡no_adapt（tilt 增益=0，off_library_win=0），显著低于
+gate 管线的 mirror 引导 rollout 0.941。**论文 SLFM 管线 = gate 管线**
+（per-task：观测 bank + a_y + mirror 引导 rollout + system answer）。
+tilt 零增益的理论解释：bank 已被搜索打满（support 成功率 88%），
+Prop-4 Var 恒等式预言无奖励梯度即无增益——写进 §5 作 theory-consistent 注记。
+"轻量 task-adaptation" 口径改为：任务时的 support 构建 + 解析方向 + 引导传输
+（每任务重算、零训练），不依赖迭代 tilt。
+消融第三组按预定规则置换为 One-particle（N=1，效应量测量中）。
 
 诊断图（Phase 5）：β 扫描下 off-library win rate（**论文核心图**，区分"生成"与"重排序"叙事）、
 ESS-时间曲线、终末 fiber mass 分布、flow_marginal_gain 分布、latent-cosine-vs-σ 退化曲线、修复版轨迹图。
