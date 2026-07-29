@@ -1,82 +1,58 @@
-# Python
+# Python and build products
 __pycache__/
 *.py[cod]
 *.egg-info/
 .eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 build/
 dist/
-.pytest_cache/
-.ipynb_checkpoints/
 
-# Environments
+# Environments and local configuration
 .venv/
 venv/
 .env
+.env.*
+*.local.yaml
 
-# Generated artifacts
-/data/
-/checkpoints/
-/outputs/
-/results/*
-!/results/README.md
-!/results/edge_flow_smoke/
-!/results/edge_flow_smoke/README.md
-!/results/edge_flow_smoke/*_summary.json
-!/results/edge_flow_smoke/*_samples.jsonl
-!/results/clean_benchmark/
-/results/clean_benchmark/*
-!/results/clean_benchmark/external_baselines/
-/results/clean_benchmark/external_baselines/*
-!/results/clean_benchmark/external_baselines/PROVENANCE.md
-!/results/clean_benchmark/external_baselines/baseline_results.lock.json
-!/results/clean_benchmark/external_baselines/formula_dev/
-/results/clean_benchmark/external_baselines/formula_dev/*
-!/results/clean_benchmark/external_baselines/formula_dev/*.json
-!/results/clean_benchmark/external_baselines/symbolicgpt_large/
-/results/clean_benchmark/external_baselines/symbolicgpt_large/*
-!/results/clean_benchmark/external_baselines/symbolicgpt_large/*.json
-!/results/graph_flow/
-/results/graph_flow/*
-!/results/graph_flow/reference/
-/results/graph_flow/reference/*
-!/results/graph_flow/reference/conditional_rlfm_stage2/
-!/results/graph_flow/reference/conditional_rlfm_stage2/*.json
-!/results/graph_flow/reference/conditional_rlfm_stage2/diagnostics/
-!/results/graph_flow/reference/conditional_rlfm_stage2/diagnostics/*.json
-!/results/graph_flow/mainline/
-/results/graph_flow/mainline/*
-!/results/graph_flow/mainline/semantic_preconditioned_rlfm/
-!/results/graph_flow/mainline/semantic_preconditioned_rlfm/cleanup_manifest.json
-!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/
-!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/*.json
-!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/diagnostics/
-!/results/graph_flow/mainline/semantic_preconditioned_rlfm/gate_16x4/diagnostics/*.json
+# Generated datasets, caches, models, and experiment outputs
+data/
+checkpoints/
+runs/
+results/
+outputs/
+logs/
 *.pt
+*.pth
 *.ckpt
+*.log
+*.pid
 
-# Local working materials requested to stay out of new tracking.
-# Already tracked docs/tests remain tracked by Git; this only hides new local files.
-/prompts/
-/docs/*
-!/docs/draft/
-!/docs/draft/**
-/docs/draft/build/*
-!/docs/draft/build/.gitkeep
-/docs/draft/archive/legacy-pandoc-main.*
-!/docs/IMPROVEMENT_NOTES.md
-!/docs/RESULTS.md
-!/docs/EVAL_87_ADAPTATION.md
-!/docs/GRAPH_FLOW_INVARIANTS.md
-!/docs/superpowers/
-!/docs/superpowers/plans/
-!/docs/superpowers/plans/*.md
-# All test sources are tracked; only caches are ignored.
-/tests/__pycache__/
+# External repositories and large reference material
+external/
+docs/
+# The repository keeps only the submission PDFs from the paper workspace.
+paper/*
+!paper/
+!paper/main.pdf
+!paper/SLFM_Technical_Supplement.pdf
 
-# External clones (reference / large data; keep code-tracking out)
-/external/
-
-# Editor / OS
-.idea/
+# Agent/editor working state
+.planning/
+.claude/
+.codex/
+.cursor/
 .vscode/
+.idea/
+AGENT.md
+AGENTS.md
+HANDOFF.md
+task_plan.md
+findings.md
+progress.md
+prompts/
+
+# OS files
 .DS_Store
+Thumbs.db
