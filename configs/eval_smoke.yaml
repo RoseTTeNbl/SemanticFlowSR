@@ -1,0 +1,39 @@
+seed: 20260718
+cache_tag: slfm_smoke
+cache_root: data/cache/graph_flow
+runtime: {device: auto, torch_num_threads: 2}
+data:
+  root: data/symbolicgpt_smoke
+  train_count: 32
+  val_count: 8
+  test_count: 8
+  test_limit: 4
+  num_vars_min: 1
+  num_vars_max: 3
+  num_points: 48
+  max_depth: 3
+  depth_balanced: true
+  seed: 20260718
+graph:
+  num_layers: 4
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+reference: {candidate_count: 12, candidate_sampler: structured, gt_family_size: 0}
+on_policy_reference_stage:
+  support_source: reference_cem_gp
+  support_length_normalize: true
+  semantic_diversity_bank: true
+  semantic_diversity_cosine_threshold: 0.95
+  semantic_preselection_modes: 12
+  target_mode: analytic_target
+  phi_estimator: bank
+  exchange_estimator: analytic_bank
+  minimum_bank_ess_fraction: 0.01
+  minimum_bank_semantic_variance: 0.0001
+  route_log_rate_clip: 10.0
+  minimum_log_rate_variance: 0.000001
+  max_support_modes: 8
+  gp_candidate_count: 4
+  gp_restarts: 1
+  gp_generations: 1
+  gp_population_size: 12
+  gp_programs_per_restart: 4

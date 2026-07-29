@@ -1,1 +1,0 @@
-{"epoch": 1, "train_loss": 0.022451564462648496, "validation_clean_cosine": -0.047172081692574114, "validation_mid_cosine": -0.11275623710109638, "validation_metric_correlation": 0.14503756165504456, "validation_centered_explained_fraction": -0.17695534229278564, "elapsed_seconds": 103.48836744762957}

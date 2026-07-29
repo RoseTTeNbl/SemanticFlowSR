@@ -111,7 +111,7 @@ def train_semantic_field(cfg: dict, *, profile_only: bool = False) -> dict:
         raise ValueError("direct semantic field has no multi-expression training banks")
     steps = 2 if profile_only else int(stage.get("steps", 6000))
     out = Path(stage.get(
-        "results_root", "results/graph_flow/mainline/direct_semantic_field",
+        "results_root", "runs/slfm/semantic_field",
     )) / str(stage.get("run_tag", "direct_semantic_field"))
     checkpoint_every = max(int(stage.get("checkpoint_every", 500)), 1)
     # LR schedule: linear warmup then cosine decay.

@@ -1,0 +1,22 @@
+name: slfm
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pytorch>=2.5
+  - pytorch-cuda=12.4
+  - numpy
+  - scipy
+  - sympy
+  - pyyaml
+  - pandas
+  - scikit-learn
+  - tqdm
+  - einops
+  - pytest
+  - pip
+  - pip:
+      - gplearn
+      - -e .

@@ -18,14 +18,11 @@ from semflow_sr.graph_flow.mainline.reference import (
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--config", default="configs/train/graph_exchange_reference_v2.yaml",
+        "--config", default="configs/slfm.yaml",
     )
     parser.add_argument(
         "--stage0-checkpoint",
-        default=(
-            "results/graph_flow/reference/"
-            "gt_canonical_causal_stratified_native5_1600_full/reference_flow.pt"
-        ),
+        default="runs/slfm/stage0/reference_flow.pt",
     )
     args = parser.parse_args()
 

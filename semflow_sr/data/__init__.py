@@ -14,8 +14,6 @@ _EXPORTS = {
     "SRTask": ("benchmark_loader", "SRTask"),
     "materialize_formula": ("benchmark_loader", "materialize_formula"),
     "PMLBLoader": ("benchmark_loader", "PMLBLoader"),
-    "load_srbench_known_tasks": ("srbench_known", "load_srbench_known_tasks"),
-    "iter_srbench_known_tasks": ("srbench_known", "iter_srbench_known_tasks"),
 }
 
 __all__ = sorted(_EXPORTS)

@@ -1051,7 +1051,7 @@ def train_on_policy_semantic_reference(cfg: dict, *, profile_only: bool = False)
     solver_cache_path = str(stage.get("solver_cache", "")).strip()
     if solver_cache_path:
         solver_records = load_endpoint_cache(solver_cache_path)
-    out = Path(stage.get("results_root", "results/graph_flow/reference")) / str(
+    out = Path(stage.get("results_root", "runs/slfm")) / str(
         stage.get("run_tag", "on_policy_semantic_reference")
     )
     out.mkdir(parents=True, exist_ok=True)

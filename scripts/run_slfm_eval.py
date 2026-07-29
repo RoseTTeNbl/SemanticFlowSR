@@ -16,9 +16,10 @@ def main() -> None:
     parser.add_argument("--reference", required=True)
     parser.add_argument(
         "--semantic-metric",
-        default="results/graph_flow/mainline/semantic_metric/sorted_projective_jl_r128_p80/semantic_metric.pt",
+        default="checkpoints/semantic_metric.pt",
     )
     parser.add_argument("--run-tag", required=True)
+    parser.add_argument("--output-root", default="runs/evaluation")
     parser.add_argument("--variant", choices=("main", "no_search", "one_particle", "no_adapt"), default="main")
     parser.add_argument("--split", choices=("train", "val", "test"), default="test")
     parser.add_argument("--task-limit", type=int, default=200)
@@ -75,7 +76,7 @@ def main() -> None:
         noise_seed=args.noise_seed,
     )
     result = run(namespace)
-    output = Path("results/graph_flow/v2") / args.run_tag
+    output = Path(args.output_root) / args.run_tag
     output.mkdir(parents=True, exist_ok=True)
     (output / "summary.json").write_text(json.dumps(result, indent=2))
     (output / "resolved_args.json").write_text(json.dumps(vars(args), indent=2))

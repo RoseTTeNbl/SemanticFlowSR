@@ -62,7 +62,6 @@ from ..sr.ops import get_op
 
 
 RLFM_ALGORITHM = "rlfm_complete_graph"
-DIRECT_FISHER_FM_ALGORITHM = "direct_simplex_fisher_fm"
 
 
 def _atomic_torch_save(payload: dict, path: Path) -> None:
@@ -87,11 +86,8 @@ def _reference_checkpoint_payload(
         "theta0_conditioning": "none",
         "gt_conditioning": "none_at_inference",
         "training_gt_warm_start": bool(
-            objective_name == DIRECT_FISHER_FM_ALGORITHM
-            or (
-                objective_name == RLFM_ALGORITHM
-                and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
-            )
+            objective_name == RLFM_ALGORITHM
+            and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
         ),
         "training_expert_replay": bool(
             objective_name == RLFM_ALGORITHM
@@ -102,7 +98,7 @@ def _reference_checkpoint_payload(
             str(cfg.get("reference", {}).get(
                 "training_endpoint_law", "complete_graph_reward_posterior",
             ))
-            if objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}
+            if objective_name == RLFM_ALGORITHM
             else "annealed_source_gibbs_path"
         ),
         "objective": cfg.get("objective", {}),
@@ -120,19 +116,6 @@ def _reference_checkpoint_payload(
 def run_rlfm(cfg: dict, *, profile_only: bool = False) -> dict:
     """Run the isolated RLFM comparison baseline."""
     return _run(_algorithm_config(cfg, RLFM_ALGORITHM), profile_only=profile_only)
-
-
-def run_direct_fisher_fm(cfg: dict, *, profile_only: bool = False) -> dict:
-    """Train direct conditional Fisher flow matching on the graph simplex.
-
-    Unlike RLFM this baseline uses the train-only GT endpoint family for every
-    epoch and never changes the endpoint law with reward, semantic latent
-    variables, or test-time adaptation.
-    """
-    return _run(
-        _algorithm_config(cfg, DIRECT_FISHER_FM_ALGORITHM),
-        profile_only=profile_only,
-    )
 
 
 def _active_route_signature(candidate) -> tuple[tuple[int, int], ...]:
@@ -470,10 +453,6 @@ def evaluate_rlfm_checkpoint(cfg: dict) -> dict:
     return _run_eval_only(_algorithm_config(cfg, RLFM_ALGORITHM))
 
 
-def evaluate_direct_fisher_fm_checkpoint(cfg: dict) -> dict:
-    return _run_eval_only(_algorithm_config(cfg, DIRECT_FISHER_FM_ALGORITHM))
-
-
 def _run(cfg: dict, *, profile_only: bool = False) -> dict:
     seed = int(cfg.get("seed", 20260713))
     random.seed(seed)
@@ -483,7 +462,7 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
     device = _resolve_device(runtime.get("device", "auto"))
     data_root = _ensure_dataset(cfg.get("data", {}))
     run_tag = str(cfg.get("run_tag", f"initial_temp_seed{seed}"))
-    out = Path(cfg.get("results_root", "results/graph_flow")) / run_tag
+    out = Path(cfg.get("results_root", "runs/rlfm")) / run_tag
     diagnostics = out / "diagnostics"
     diagnostics.mkdir(parents=True, exist_ok=True)
     (out / "resolved_config.json").write_text(json.dumps(cfg, indent=2))
@@ -501,9 +480,7 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
     train_caches = _load_or_build_caches(
         task_splits["train"], "train", cache_root, cache_cfg, cfg.get("graph", {}), seed,
         limit=cfg.get("data", {}).get("train_limit"),
-        allow_gt_bootstrap=(
-            objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}
-        ),
+        allow_gt_bootstrap=objective_name == RLFM_ALGORITHM,
     )
     endpoint_expansion = _augment_reference_endpoint_families(train_caches, cfg)
     cache_summary = _cache_summary(train_caches)
@@ -557,8 +534,7 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
                     group["lr"] = refine_lr
         if (
             (
-                objective_name == DIRECT_FISHER_FM_ALGORITHM
-                or (objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs)
+                objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs
             )
             and str(cfg.get("train", {}).get("task_sampling", "random")) == "gt_structure_balanced"
         ):
@@ -576,8 +552,7 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
             phase = (
                 "gt_warm_start"
                 if (
-                    objective_name == DIRECT_FISHER_FM_ALGORITHM
-                    or (objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs)
+                    objective_name == RLFM_ALGORITHM and epoch < warm_start_epochs
                 )
                 else "reward_posterior"
             )
@@ -699,7 +674,7 @@ def _run_eval_only(cfg: dict) -> dict:
     device = _resolve_device(runtime.get("device", "auto"))
     data_root = _ensure_dataset(cfg.get("data", {}))
     run_tag = str(cfg.get("run_tag", f"initial_temp_seed{seed}"))
-    out = Path(cfg.get("results_root", "results/graph_flow")) / run_tag
+    out = Path(cfg.get("results_root", "runs/rlfm")) / run_tag
     diagnostics = out / "diagnostics"
     diagnostics.mkdir(parents=True, exist_ok=True)
     (out / "resolved_config.json").write_text(json.dumps(cfg, indent=2))
@@ -745,7 +720,7 @@ def _run_eval_only(cfg: dict) -> dict:
 
 def _training_step(model, optimizer, caches, model_cfg, cfg, device, rng, *, sources_per_task: int, phase: str = "reward_posterior"):
     objective_name = str(cfg["algorithm"])
-    if objective_name not in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}:
+    if objective_name != RLFM_ALGORITHM:
         raise ValueError(f"unknown graph-flow objective: {objective_name}")
     if not caches:
         raise ValueError("RLFM training step requires at least one task")
@@ -1267,7 +1242,7 @@ def _collect_on_policy_candidates(model, caches, model_cfg, cfg, device, *, seed
 
 
 def _make_model(objective_name, model_cfg, device):
-    if objective_name in {RLFM_ALGORITHM, DIRECT_FISHER_FM_ALGORITHM}:
+    if objective_name == RLFM_ALGORITHM:
         return GraphVelocity(model_cfg).to(device)
     raise ValueError(f"unknown graph-flow objective: {objective_name}")
 
@@ -1286,11 +1261,8 @@ def _profile(model, optimizer, caches, model_cfg, cfg, device):
         phase = (
             "gt_warm_start"
             if (
-                str(cfg["algorithm"]) == DIRECT_FISHER_FM_ALGORITHM
-                or (
-                    str(cfg["algorithm"]) == RLFM_ALGORITHM
-                    and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
-                )
+                str(cfg["algorithm"]) == RLFM_ALGORITHM
+                and int(cfg.get("train", {}).get("warm_start_epochs", 0)) > 0
             )
             else "reward_posterior"
         )
@@ -2131,14 +2103,7 @@ def _ground_truth(cache):
 def _algorithm_config(cfg: dict, algorithm: str) -> dict:
     out = copy.deepcopy(cfg)
     declared = str(out.get("objective", {}).get("name", ""))
-    aliases = {
-        RLFM_ALGORITHM: {"", "rlfm", "rlfm_weighted", RLFM_ALGORITHM},
-        DIRECT_FISHER_FM_ALGORITHM: {
-            "direct_fisher_fm",
-            "simplex_fisher_fm",
-            DIRECT_FISHER_FM_ALGORITHM,
-        },
-    }
+    aliases = {RLFM_ALGORITHM: {"", "rlfm", "rlfm_weighted", RLFM_ALGORITHM}}
     if algorithm not in aliases:
         raise ValueError(f"unknown isolated baseline algorithm: {algorithm!r}")
     if declared not in aliases[algorithm]:

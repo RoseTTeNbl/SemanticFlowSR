@@ -150,7 +150,7 @@ def train_semantic_metric(cfg: dict, *, profile_only: bool = False) -> dict:
     curve = []
     durations = []
     out = Path(stage.get(
-        "results_root", "results/graph_flow/mainline/semantic_metric",
+        "results_root", "runs/slfm/semantic_metric",
     )) / str(stage.get("run_tag", "semantic_metric"))
     checkpoint_every = max(int(stage.get("checkpoint_every", 500)), 1)
     for step in range(steps):

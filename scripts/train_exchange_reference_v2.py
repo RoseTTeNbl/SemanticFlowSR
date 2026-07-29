@@ -23,7 +23,7 @@ def _write_status(path: Path, payload: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--config", default="configs/train/graph_exchange_reference_v2.yaml",
+        "--config", default="configs/slfm.yaml",
     )
     parser.add_argument("--device")
     parser.add_argument("--train-limit", type=int)
@@ -66,7 +66,7 @@ def main() -> None:
         ] = bool(args.support_length_normalize)
 
     stage1 = cfg.setdefault("on_policy_reference_stage", {})
-    status_path = Path(stage1.get("results_root", "results/graph_flow/v3")) / str(
+    status_path = Path(stage1.get("results_root", "runs/slfm")) / str(
         stage1.get("run_tag", "exchange_reference_v2_stage1")
     ) / "pipeline_status.json"
     _write_status(status_path, {"status": "starting", "config": args.config})

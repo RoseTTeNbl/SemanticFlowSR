@@ -1,0 +1,49 @@
+seed: 20260718
+run_tag: smoke
+results_root: runs/smoke/rlfm
+cache_root: data/cache/graph_flow
+cache_tag: rlfm_smoke
+algorithm: rlfm_complete_graph
+runtime: {device: auto, torch_num_threads: 2, profile_steps: 1, profile_step_p95_limit: 120.0}
+data:
+  root: data/symbolicgpt_smoke
+  train_count: 32
+  val_count: 8
+  test_count: 8
+  train_limit: 16
+  test_limit: 4
+  num_vars_min: 1
+  num_vars_max: 3
+  num_points: 48
+  max_depth: 3
+  depth_balanced: true
+  seed: 20260718
+graph:
+  num_layers: 4
+  primitives: [identity, add, sub, mul, protected_div, sin, cos, square, cube, exp, protected_log, protected_sqrt]
+model: {hidden: 32, probe_count: 4, message_layers: 2, max_layers: 6, reachability_gate: false}
+reference: {candidate_count: 12, endpoint_epsilon: 0.1, shared_bank_size: 12, shared_bank_seed: 20260718, candidate_sampler: structured, gt_family_size: 4, gt_min_fitted_r2: 0.999}
+train:
+  epochs: 1
+  warm_start_epochs: 1
+  target_mode: complete_posterior
+  posterior_top_fraction: 0.25
+  posterior_temperature: 0.1
+  posterior_min_reward: 0.5
+  include_bootstrap_in_posterior: true
+  task_batch_size: 2
+  task_microbatch_size: 1
+  sources_per_task: 2
+  lr: 0.0001
+  refine_lr: 0.00002
+  reset_optimizer_at_refinement: true
+  grad_clip: 1.0
+  inactive_weight: 1.0
+  active_risk: trace
+  trace_risk_temperature: 0.1
+  reject_after_epoch: 1
+  reject_relative_loss_above: 2.0
+  checkpoint_every: 1
+  retain_epoch_checkpoints: false
+  promote_best_checkpoint: false
+eval: {particles: 4, ode_steps: 2, train_diagnostic_tasks: 4}

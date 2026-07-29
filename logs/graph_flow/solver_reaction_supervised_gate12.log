@@ -1,7 +1,0 @@
-Loaded 12 training caches. Device: cuda
-Loaded solver cache with 12 entries from data/solver_cache/gate12_supervised
-Oracle: 12 compiled, 0 no/low-quality cache, 0 compile failures
-Phase 1: no reference — using full bridge velocity as target
-{"step": 1, "phase": "phase1", "elapsed_seconds": 11.203405267558992, "usable_task_count": 4, "coefficient_norm": 1.846324384212494, "inactive_loss": 0.0007704227900831029, "loss": 0.3142226114869118, "oracle_mode_count": 2.5, "oracle_r2": 1.0, "query_cosine": 0.16863190475851297, "query_loss": 0.3141840919852257, "t": 0.08939877620361852}
-{"step": 5, "phase": "phase1", "elapsed_seconds": 48.070383603684604, "usable_task_count": 4, "coefficient_norm": 3.7058486938476562, "inactive_loss": 0.0022456739679910243, "loss": 0.2919980138540268, "oracle_mode_count": 3.25, "oracle_r2": 1.0, "query_cosine": 0.3657947964966297, "query_loss": 0.29188572615385056, "t": 0.5084337168883383}
-{"step": 10, "phase": "phase1", "elapsed_seconds": 94.27141914796084, "usable_task_count": 4, "coefficient_norm": 2.628507286310196, "inactive_loss": 0.001484833934227936, "loss": 0.31621231883764267, "oracle_mode_count": 2.75, "oracle_r2": 1.0, "query_cosine": 0.21580665186047554, "query_loss": 0.3161380738019943, "t": 0.18687676500040487}

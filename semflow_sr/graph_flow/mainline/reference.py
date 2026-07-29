@@ -438,7 +438,7 @@ def train_gt_reference(cfg: dict, *, profile_only: bool = False) -> dict:
     train["include_bootstrap_in_posterior"] = False
     local["run_tag"] = str(reference_cfg.get("run_tag", "gt_conditional_reference"))
     local["results_root"] = str(
-        reference_cfg.get("results_root", "results/graph_flow/reference")
+        reference_cfg.get("results_root", "runs/slfm")
     )
     result = run_rlfm(local, profile_only=profile_only)
     if result.get("status") == "complete":
@@ -670,7 +670,7 @@ def train_solver_anchored_reference(cfg: dict, *, profile_only: bool = False) ->
         split == "test"
         or any(record["solver_role"] != "reaction_train" for record in records)
     )
-    out = Path(stage_cfg.get("results_root", "results/graph_flow/reference")) / str(
+    out = Path(stage_cfg.get("results_root", "runs/slfm")) / str(
         stage_cfg.get("run_tag", "solver_anchored_reference")
     )
     diagnostics = out / "diagnostics"
@@ -1274,7 +1274,7 @@ def train_rlfm_refinement(cfg: dict, *, profile_only: bool = False) -> dict:
     ))
     stages = int(stage_cfg.get("stages", stage_cfg.get("outer_stages", 2)))
     epochs = int(stage_cfg.get("epochs_per_stage", stage_cfg.get("epochs", 2)))
-    out_root = Path(stage_cfg.get("results_root", "results/graph_flow/reference"))
+    out_root = Path(stage_cfg.get("results_root", "runs/slfm"))
     run_tag = str(stage_cfg.get("run_tag", "conditional_rlfm_refinement"))
     out = out_root / run_tag
     diagnostics = out / "diagnostics"

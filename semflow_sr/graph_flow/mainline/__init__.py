@@ -4,9 +4,8 @@ The public surface is intentionally small:
 
     reference proposal -> semantic metric -> analytic simplex refinement gate
 
-Older semantic-posterior/image/cooling modules remain importable only for
-isolated historical diagnostics and are not part of this mainline namespace.
-Register-DFM has its own package and is not imported here.
+Historical semantic-posterior, latent-decoder, and register-flow experiments
+are intentionally not part of the public package.
 """
 
 from .data_loading import load_task_caches, load_training_caches

@@ -20,6 +20,10 @@ def main() -> None:
     parser.add_argument("--num_vars_max", type=int, default=None)
     parser.add_argument("--num_points", type=int, default=100)
     parser.add_argument("--max_depth", type=int, default=4)
+    parser.add_argument(
+        "--depth-balanced", action="store_true",
+        help="Cycle the minimum expression depth across each split.",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--x_min", type=float, default=-5.0)
     parser.add_argument("--x_max", type=float, default=5.0)
@@ -53,6 +57,7 @@ def main() -> None:
             num_vars_max=args.num_vars_max,
             num_points=int(args.num_points),
             max_depth=int(args.max_depth),
+            depth_balanced=bool(args.depth_balanced),
             seed=int(args.seed),
             x_range=(float(args.x_min), float(args.x_max)),
             ops=tuple(args.ops),

@@ -13,7 +13,7 @@ from semflow_sr.graph_flow.runner import evaluate_rlfm_checkpoint, run_rlfm
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="configs/baselines/graph_rlfm.yaml")
+    parser.add_argument("--config", default="configs/rlfm.yaml")
     parser.add_argument("--run-tag")
     parser.add_argument("--device")
     parser.add_argument("--profile-only", action="store_true")

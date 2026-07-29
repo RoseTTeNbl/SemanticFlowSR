@@ -61,7 +61,6 @@ from semflow_sr.sr.ast import eval_expr
 from semflow_sr.sr.parser import parse_formula
 from semflow_sr.data.benchmark_loader import SRTask
 from semflow_sr.graph_flow.runner import (
-    DIRECT_FISHER_FM_ALGORITHM,
     RLFM_ALGORITHM,
     _algorithm_config,
     _load_or_build_caches,
@@ -564,15 +563,8 @@ def test_test_cache_does_not_construct_gt_bootstrap(tmp_path):
 
 def test_algorithm_entries_reject_cross_branch_configs():
     assert _algorithm_config({"objective": {"name": "rlfm"}}, RLFM_ALGORITHM)["algorithm"] == RLFM_ALGORITHM
-    direct = _algorithm_config(
-        {"objective": {"name": "direct_fisher_fm"}},
-        DIRECT_FISHER_FM_ALGORITHM,
-    )
-    assert direct["algorithm"] == DIRECT_FISHER_FM_ALGORITHM
     with pytest.raises(ValueError):
         _algorithm_config({"objective": {"name": "semantic_annealing"}}, RLFM_ALGORITHM)
-    with pytest.raises(ValueError):
-        _algorithm_config({"objective": {"name": "rlfm"}}, DIRECT_FISHER_FM_ALGORITHM)
 
 
 def test_task_adaptation_changes_only_condition_tokens():
@@ -846,47 +838,6 @@ def test_canonical_causal_reference_step_uses_one_deterministic_gt_route():
     assert metrics["family_mode_count"] == 1.0
     assert metrics["sampled_family_mode_count"] == 1.0
     assert metrics["frontier_row_fraction"] > 0.0
-
-
-def test_direct_fisher_fm_step_is_gt_bridge_supervision_without_reward_posterior():
-    spec = build_graph_spec(1, num_layers=3)
-    x = torch.linspace(-1.0, 1.0, 48).unsqueeze(1)
-    expression = parse_formula("sin(x0**2)", ["x0"])
-    y = eval_expr(expression, x)
-    cache = build_task_candidate_cache(
-        "direct_fm", spec, x, y, candidate_count=4,
-        bootstrap_expression=expression, bootstrap_family_size=4, seed=17,
-    )
-    model_cfg = GraphVelocityConfig(hidden=24, probe_count=4, message_layers=1, max_layers=4)
-    model = GraphVelocity(model_cfg)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1.0e-3)
-    cfg = {
-        "algorithm": DIRECT_FISHER_FM_ALGORITHM,
-        "graph": {"num_layers": 3},
-        "reference": {
-            "endpoint_epsilon": 0.2,
-            "training_endpoint_law": "canonical_causal",
-            "training_bridge": "fisher_geodesic",
-            "shared_bank_size": 4,
-        },
-        "train": {
-            "task_microbatch_size": 1,
-            "source_time_mass": 1.0,
-            "low_time_mass": 0.0,
-            "active_risk": "layer_balanced",
-            "inactive_weight": 1.0,
-            "condition_diagnostic": False,
-            "grad_clip": 1.0,
-        },
-    }
-    loss, metrics = _training_step(
-        model, optimizer, [cache], model_cfg, cfg, torch.device("cpu"),
-        random.Random(19), sources_per_task=2, phase="gt_warm_start",
-    )
-    assert np.isfinite(loss)
-    assert metrics["bootstrap_target_fraction"] == 1.0
-    assert metrics["complete_posterior_target"] == 0.0
-    assert metrics["sample_success_rate"] == 1.0
 
 
 def test_stratified_bridge_time_cycles_through_source_and_full_trajectory():

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "semflow_sr"
 version = "0.1.0"
-description = "Semantic-conditioned local velocity flow for symbolic regression"
+description = "Semantic Latent Flow Matching for symbolic regression"
 requires-python = ">=3.10"
 dependencies = [
     "torch",
@@ -17,20 +17,19 @@ dependencies = [
     "scikit-learn",
     "tqdm",
     "einops",
+    "gplearn",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/RoseTTeNbl/SemanticFlowSR"
+Repository = "https://github.com/RoseTTeNbl/SemanticFlowSR"
+Paper = "https://github.com/RoseTTeNbl/SemanticFlowSR/releases/latest/download/paper.pdf"
 
 [tool.setuptools.packages.find]
 include = ["semflow_sr*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Historical-line tests (register-DFM, discrete flow, latent RLFM, old
-# distributional/posterior semantics) are excluded from the default run to
-# keep the mainline suite fast. Run them explicitly with `pytest -m legacy`.
-addopts = "-m 'not legacy'"
-markers = [
-    "legacy: tests covering historical (non-mainline) lines; excluded by default",
-]

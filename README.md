@@ -1,56 +1,116 @@
-# SemanticFlowSR
+# Semantic Latent Flow Matching for Symbolic Regression
 
-当前主线：完整表达式 One-Step Semantic Fisher Cycle。
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-%E2%89%A52.5-ee4c2c.svg)](https://pytorch.org/)
+[![Paper](https://img.shields.io/badge/paper-PDF-b31b1b.svg)](https://github.com/RoseTTeNbl/SemanticFlowSR/releases/latest/download/paper.pdf)
 
-主线算法文档：
+Official implementation of **Semantic Latent Flow Matching (SLFM)**, a
+flow-matching method that generates symbolic expressions on a product of
+categorical probability simplices while matching a task-conditioned velocity
+in a semantic latent space.
 
-```text
-docs/ALGORITHM_COMPLETE_EXPRESSION_SEMANTIC_FM.md
-docs/ARCHITECTURE_COMPLETE_EXPRESSION_SEMANTIC_FM.md
-docs/MATH.md
+This public repository contains two algorithms:
+
+- **SLFM (ours):** GT-supervised causal reference pretraining followed by an
+  analytic semantic-exchange stage and GT-free task adaptation.
+- **RLFM:** the reward-weighted flow-matching comparison baseline on the same
+  graph representation.
+
+> Paper: [Semantic Latent Flow Matching on Discrete Probability Simplices for
+> Symbolic Regression](https://github.com/RoseTTeNbl/SemanticFlowSR/releases/latest/download/paper.pdf)
+
+## Method
+
+```mermaid
+flowchart LR
+    D[Task observations X, y] --> T[Analytic target direction]
+    Q[Categorical graph simplex q_t] --> R[Reference velocity field]
+    Q --> C[Finite semantic chart]
+    C --> U[Latent target velocity]
+    T --> U
+    U --> E[Exact semantic exchange loss]
+    R --> V[Single simplex velocity field]
+    E --> V
+    V --> O[ODE rollout on Fisher sphere]
+    O --> P[Decoded expression population]
+    P --> A[Task adaptation and final expression]
 ```
 
-状态和诊断文档：
+SLFM never decodes a latent vector through a separate generative model. The
+network parameterizes one legal simplex velocity; its semantic pushforward is
+matched to the latent target velocity. At test time, `(X, y)` defines the
+semantic direction, while support expressions are used only to estimate the
+local chart.
 
-```text
-docs/STRUCTURAL_CLOSURE.md
-docs/DIAGNOSTIC_EXPERIMENTS_COMPLETE_EXPRESSION_FLOW.md
-```
-
-当前约定：
-
-```text
-1. theta 是 register categorical block 阵列，不是裸欧氏向量。
-2. 条件速度场接口固定为 `v(theta, D, t)`；`theta0` 仅作为 ODE 初值，不作为网络条件。
-3. 每个 source rollout 一个 endpoint，并只解码一个完整表达式；GT 等价 trace 仅用于 bootstrap 缓存和诊断。
-4. active blocks 使用 source-mass endpoint，inactive blocks 严格保持 source identity，速度由 soft reachability gate 抑制。
-5. outer loop 使用 weighted-Poisson 语义势修正同一粒子的 endpoint，不使用 matching、mutation、elite selection 或 archive。
-6. 新桥相对当前场的差异由轻量 residual velocity head 学习；Gate A/B/C 未通过时禁止进入 Poisson outer loop。
-7. token construction、target-conditioned Stage1、semantic latent endpoint 和旧 semantic endpoint correction 只保留为失败探针证据，不作为默认入口。
-```
-
-当前推荐入口：
+## Installation
 
 ```bash
-SCALE=smoke RUN_GPU=0 scripts/run_semantic_flow_gpu.sh
-SCALE=overfit RUN_GPU=0 scripts/run_semantic_flow_gpu.sh
+git clone https://github.com/RoseTTeNbl/SemanticFlowSR.git
+cd SemanticFlowSR
+conda env create -f environment.yml
+conda activate slfm
 ```
 
-## Environment
-
-Run commands from `SemanticFlowSR/`.
+For an existing CUDA-enabled PyTorch environment:
 
 ```bash
-conda activate semflow
+pip install -e '.[dev]'
 ```
 
-If the environment must be recreated:
+## Five-minute smoke test
+
+The smoke command generates a tiny synthetic dataset, constructs the fixed
+semantic metric, trains SLFM and RLFM, and evaluates both:
 
 ```bash
-conda create -n semflow python=3.11
-conda activate semflow
-pip install --index-url https://download.pytorch.org/whl/cu126 torch
-pip install numpy scipy sympy pyyaml pandas scikit-learn tqdm einops pytest
-pip install deap gplearn
-pip install -e .
+python scripts/reproduce.py smoke --device cuda
 ```
+
+CPU execution is supported for this small test:
+
+```bash
+python scripts/reproduce.py smoke --device cpu
+```
+
+## Reproduce the paper experiments
+
+```bash
+# 1. Generate the 2,000/200/200 depth-balanced dataset and Classic-34 tasks.
+python scripts/reproduce.py prepare
+
+# 2. Train SLFM and RLFM.
+python scripts/reproduce.py train --device cuda
+
+# 3. Run SymbolicGPT-200, Classic-34, ablations, and noise recovery.
+python scripts/reproduce.py evaluate --device cuda
+```
+
+Or execute the complete pipeline:
+
+```bash
+python scripts/reproduce.py all --device cuda
+```
+
+Outputs are written under `runs/`; datasets, caches, checkpoints, and outputs
+are intentionally excluded from Git. See [REPRODUCING.md](REPRODUCING.md) for
+individual commands, expected files, evaluation protocol, and hardware notes.
+
+## Repository layout
+
+```text
+configs/                 Public SLFM/RLFM train and evaluation configs
+scripts/                 Data, training, evaluation, and reproduction CLIs
+semflow_sr/data/         Synthetic and Classic-34 task loaders
+semflow_sr/graph_flow/   Shared graph simplex, SLFM, and RLFM implementations
+semflow_sr/sr/           Symbolic AST, parser, evaluator, and protected operators
+tests/                   Unit and smoke tests for the retained public paths
+```
+
+## Evaluation protocol
+
+- Numerical recovery uses held-out `R²` after affine coefficient fitting.
+- Strict success is `R² > 0.95`.
+- Structure reporting includes skeleton equivalence, operator dependencies,
+  complexity, validity, and per-task expressions.
+- Training may use GT expressions only for the declared reference warm-up.
+  Validation and test-time SLFM support construction never receives GT routes.
