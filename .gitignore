@@ -17,12 +17,12 @@ venv/
 *.local.yaml
 
 # Generated datasets, caches, models, and experiment outputs
-data/
-checkpoints/
-runs/
-results/
-outputs/
-logs/
+/data/
+/checkpoints/
+/runs/
+/results/
+/outputs/
+/logs/
 *.pt
 *.pth
 *.ckpt
