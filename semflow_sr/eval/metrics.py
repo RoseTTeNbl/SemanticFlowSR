@@ -47,3 +47,43 @@ def energy_decrease_ratio(trace: list[float]) -> float:
     if not trace or trace[0] < 1e-12:
         return 0.0
     return float((trace[0] - trace[-1]) / trace[0])
+
+
+def expression_structure_metrics(expression) -> dict[str, float]:
+    """Measure the pathologies seen in decoded multi-layer expressions."""
+    from ..sr.ops import get_op
+
+    protected = {
+        "protected_div", "protected_log", "protected_sqrt",
+        "protected_asin", "protected_acos",
+    }
+
+    def visit(node, parent_protected: bool = False):
+        if node.kind != "op":
+            return 0.0, 0, 0, 0
+        op = get_op(int(node.op_id))
+        weighted = float(op.cost)
+        protected_count = int(op.name in protected)
+        protected_chain = int(parent_protected and op.name in protected)
+        cancellation = int(
+            op.name in {"sub", "protected_div"}
+            and len(node.children) == 2
+            and node.children[0] == node.children[1]
+        )
+        for child in node.children:
+            child_values = visit(child, op.name in protected)
+            weighted += child_values[0]
+            protected_count += child_values[1]
+            protected_chain += child_values[2]
+            cancellation += child_values[3]
+        return weighted, protected_count, protected_chain, cancellation
+
+    weighted, protected_count, protected_chain, cancellation = visit(expression)
+    return {
+        "depth": float(expression.depth),
+        "complexity": float(expression.complexity),
+        "weighted_complexity": float(weighted),
+        "protected_operator_count": float(protected_count),
+        "protected_chain_count": float(protected_chain),
+        "cancellation_count": float(cancellation),
+    }

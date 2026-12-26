@@ -56,3 +56,8 @@ prompts/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Third-party documents and source snapshots remain local.
+/references/papers/*
+!/references/papers/README.md
+/references/sources/

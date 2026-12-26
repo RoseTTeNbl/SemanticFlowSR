@@ -5,9 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
-from run_semantic_task_refinement import run
+from semflow_sr.graph_flow.mainline.inference import run
 
 
 def main() -> None:
@@ -35,47 +34,32 @@ def main() -> None:
     parser.add_argument("--target-ess-ratio", type=float, default=0.05)
     parser.add_argument("--noise-level", type=float, default=0.0)
     parser.add_argument("--noise-seed", type=int, default=0)
-    args = parser.parse_args()
-
-    particles = 1 if args.variant == "one_particle" else int(args.particles)
-    refinement_rounds = 0 if args.variant == "no_adapt" else int(args.refinement_rounds)
-    support_rounds = 0 if args.variant == "no_search" else int(args.support_rounds)
-    namespace = SimpleNamespace(
-        config=args.config,
-        reference=args.reference,
-        semantic_metric=args.semantic_metric,
+    parser.set_defaults(
         semantic_field="",
         projector="analytic",
         teacher_ridge=0.001,
         balance_route_rows=False,
         exact_replicator_step=True,
-        device=args.device,
-        split=args.split,
-        task_limit=args.task_limit,
-        task_offset=args.task_offset,
-        particles=particles,
-        ode_steps=args.ode_steps,
         support_threshold=0.01,
-        support_rounds=support_rounds,
-        support_samples=args.support_samples,
         support_elites=8,
-        support_size=args.support_size,
         importance_chart_samples=0,
         minimum_support_r2=-1.0,
-        reward_beta=args.reward_beta,
-        target_ess_ratio=args.target_ess_ratio,
         terminal_ess=1.0,
         anneal_power=1.0,
-        refinement_rounds=refinement_rounds,
         refinement_step=0.05,
         trust_radius=0.05,
         support_prior_mass=0.0,
         particle_local_law=True,
         responsibility_temperature=1.0,
-        noise_level=args.noise_level,
-        noise_seed=args.noise_seed,
     )
-    result = run(namespace)
+    args = parser.parse_args()
+    if args.variant == "one_particle":
+        args.particles = 1
+    if args.variant in {"no_search", "no_adapt"}:
+        args.support_rounds = 0
+    if args.variant == "no_adapt":
+        args.refinement_rounds = 0
+    result = run(args)
     output = Path(args.output_root) / args.run_tag
     output.mkdir(parents=True, exist_ok=True)
     (output / "summary.json").write_text(json.dumps(result, indent=2))

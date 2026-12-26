@@ -1,5 +1,5 @@
 """Dialect-neutral structural metrics used by the SLFM deployment eval."""
-from scripts.run_semantic_task_refinement import (
+from semflow_sr.eval.slfm import (
     _normalized_expression,
     _structure_of_string,
 )

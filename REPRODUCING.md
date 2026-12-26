@@ -1,7 +1,9 @@
 # Reproducing SLFM and RLFM
 
-All commands below run from the repository root. The scripts generate their
-own datasets and never require the private development result tree.
+Run all commands from the repository root. The scripts generate the datasets.
+For the exact previous implementation, check out
+[`88ee687`](https://github.com/RoseTTeNbl/SemanticFlowSR/tree/88ee6871b97cb70d3ef49ba270c09dcca62fdf80)
+in a separate working directory. Keep its outputs separate from new evaluations.
 
 ## 1. Environment
 
@@ -18,7 +20,8 @@ pytest -q
 
 ## 2. Data and semantic coordinates
 
-The main dataset is generated deterministically from the symbolic grammar:
+The main generator writes 2,000 training, 200 validation and 200 test tasks.
+The full training configs cap the training pool at 1,600 tasks.
 
 ```bash
 python scripts/generate_symbolicgpt_subset.py \
@@ -47,13 +50,15 @@ python scripts/materialize_formula_benchmark.py \
 
 ## 3. SLFM training
 
-SLFM uses one conditional simplex velocity field in two training stages:
+The default configuration has two training stages.
 
-1. **Causal bridge warm-up.** GT expressions are train-only endpoints used to
-   learn valid root/operator/argument coordination.
-2. **Semantic exchange.** The trunk is initialized from Stage 0 and trained on
-   analytic finite-chart pushforward loss. Held-out charts use only reference,
-   CEM, and fresh task-local GP proposals; GT routes are disabled.
+1. **Causal bridge warm-up.** Stage 0 learns a graph reference field from
+   ground-truth training expressions.
+2. **Semantic exchange.** Stage 1 freezes the backbone and optimizes a
+   support-conditioned correction head. Training banks can contain compiled
+   ground truth and GP proposals (`bootstrap_gp`). The Stage 1 validation
+   subset comes from the training task pool and uses observation-only banks
+   (`reference_cem_gp`). It is an internal diagnostic.
 
 ```bash
 python scripts/train_exchange_reference_v2.py \
@@ -67,8 +72,12 @@ runs/slfm/stage0/reference_flow.pt
 runs/slfm/stage1/reference_flow.pt
 ```
 
-The semantic-exchange stage writes `checkpoint_load_audit.json`; a run is
-invalid if it reports zero loaded keys from the Stage-0 checkpoint.
+Check `checkpoint_load_audit.json` for a nonzero Stage 0 weight count.
+The public SLFM evaluator loads that checkpoint backbone and builds a CEM
+support set after rollout. During rollout, `rollout_task_endpoint` supplies no
+support features. The support-dependent head therefore returns zero. The
+following refinement uses an analytic projection. Loading Stage 1 weights
+alone cannot establish that the learned correction contributes at inference.
 
 ## 4. RLFM baseline
 
@@ -80,8 +89,12 @@ python scripts/train_graph_rlfm.py \
   --config configs/rlfm.yaml --device cuda --eval-only
 ```
 
-RLFM shares the same grammar and dataset. Its train-only warm-up and expert
-replay may use compiled GT; evaluation never constructs a GT endpoint.
+RLFM shares the graph grammar and the held-out points with SLFM on SymbolicGPT.
+Training may use compiled ground truth in warm-up and expert replay. Evaluation
+uses ground truth for trajectory diagnostics only. Read the `heldout` and
+`heldout_predictions` fields in `summary.json` for final fitted predictions.
+The learned, shuffled, and adaptation trajectory statistics describe the
+observed-data rollout.
 
 ## 5. Main SLFM evaluation
 
@@ -110,12 +123,43 @@ Each evaluation directory contains:
 ```text
 summary.json       Aggregate R², success, validity, and mechanism metrics
 per_task.jsonl     Per-task expressions, R², structure, and timing
-resolved_args.json Exact inference budget and seed
+resolved_args.json Effective inference arguments, variant and config path
 ```
+
+### Evaluation protocol
+
+The protocol identifier is `observed_selection_frozen_test_v1`. The previous
+SLFM evaluator called the coefficient fitter on the test arrays, then selected
+the best particle by the resulting test score. Its aggregates also skipped
+tasks with failed support construction. Recompute comparisons under a common
+protocol before interpreting changes in performance.
+
+1. Use the observed task points for conditioning and search. Fit each
+   candidate on the first 80% of these points and rank the candidate on
+   the remainder using the existing fitted R² clipped to [−1, 1]. This
+   ranking subset belongs to the observed data and can influence generation.
+   Break exact ties by fewer active graph rows, then by particle order.
+2. Freeze the selected graph, internal coefficients and affine readout.
+   Evaluate it on all unseen points with the original protected operators.
+   A negative raw R² remains negative. A missing prediction, a nonfinite
+   prediction or a constant test target yields an undefined raw score.
+3. In `summary.json`, compare `refined_heldout`, `reference_heldout` and
+   `support_heldout`. Each method selects its own graph under the same rule.
+   `mean_r2` averages defined raw scores and `scored_task_count` gives its
+   denominator. `mean_r2_positive` averages max(0, R²) over all tasks,
+   counting failures as zero. `success_rate` counts R² > 0.95 over all tasks.
+   `flow_marginal_gain_mean` compares refined and support-only scores on
+   `paired_gain_task_count` tasks where both raw values exist.
+4. Per-task `evaluation` records the selected index, frozen prediction and
+   held-out score. Skeleton and symbolic metrics use the selected expression
+   **before** the affine readout. They describe that core under symbolic
+   simplification. They do not certify equivalence of the fitted predictor
+   with protected operators. Particle and support search scores outside
+   `evaluation` and `reference_selected` are observed-data diagnostics.
 
 ## 6. Ablations and noise recovery
 
-`run_slfm_eval.py` exposes the paper ablations without separate code paths:
+The public evaluator supports four variants.
 
 ```bash
 --variant main          # full SLFM
@@ -133,9 +177,10 @@ values before inference:
 --noise-level 0.10 --noise-seed 0
 ```
 
-`python scripts/reproduce.py evaluate --device cuda` runs the main tables,
-three ablations, all noise levels, and RLFM evaluation with the published
-default budgets.
+`python scripts/reproduce.py evaluate --device cuda` runs SLFM on both task
+sets, the three Classic-34 ablations and noise levels, and RLFM on SymbolicGPT.
+Use `resolved_args.json` to compare the effective budgets. In a noise run,
+only the observed targets are perturbed.
 
 ## 7. Fast validation
 
@@ -145,6 +190,6 @@ Before allocating a full run, validate the complete public call chain:
 python scripts/reproduce.py smoke --device cuda
 ```
 
-The smoke run is a connectivity test, not a paper-number reproduction. It must
-finish without NaNs, produce non-empty checkpoints, load nonzero parameter keys,
-and emit per-task evaluation records for both methods.
+The smoke run tests pipeline connectivity. It should produce nonempty checkpoints,
+load nonzero parameter keys, and emit per-task records for both methods.
+The CPU equivalent is `python scripts/reproduce.py smoke --device cpu`.

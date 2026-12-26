@@ -559,6 +559,11 @@ def test_test_cache_does_not_construct_gt_bootstrap(tmp_path):
 
     assert train.bootstrap_candidate is not None
     assert test.bootstrap_candidate is None
+    # A prior train-mode cache on the same split must not reintroduce GT.
+    reloaded = _load_or_build_caches(
+        [task], "train", tmp_path, reference, graph, 1, allow_gt_bootstrap=False,
+    )[0]
+    assert reloaded.bootstrap_candidate is None and not reloaded.bootstrap_family
 
 
 def test_algorithm_entries_reject_cross_branch_configs():

@@ -5,17 +5,18 @@ import copy
 import hashlib
 import json
 import math
-import os
 import random
 import time
 from pathlib import Path
 
 import torch
 
-from ..data.symbolicgpt_subset import (
-    SymbolicGPTSubsetConfig,
-    generate_symbolicgpt_subset,
-    load_symbolicgpt_subset_tasks,
+from ..data.symbolicgpt_subset import load_symbolicgpt_subset_tasks
+from .mainline.data_loading import (
+    _ensure_dataset,
+    _load_or_build_caches,
+    _resolve_device,
+    load_task_caches,
 )
 from . import (
     GraphState,
@@ -44,21 +45,19 @@ from .baselines import (
     trace_coherent_sphere_flow_loss,
 )
 from .data import (
-    build_task_candidate_cache,
     evaluate_candidate,
     endpoint_for_candidate,
     sample_candidate,
-    sample_candidate_choices,
-    sample_structured_candidate_choices,
     sample_sources,
     assign_family_to_sources,
-    assign_nearest_family_to_sources,
 )
 from .compiler import compile_expression, compile_expression_family
 from .executor import decode_choices, state_from_choices
 from .spec import segment_sum
 from ..sr.parser import parse_formula
 from ..sr.ops import get_op
+from ..eval.metrics import expression_structure_metrics
+from ..eval.holdout import score_selected, summarize_scores
 
 
 RLFM_ALGORITHM = "rlfm_complete_graph"
@@ -375,40 +374,6 @@ def _walk_expression(expression):
         yield from _walk_expression(child)
 
 
-def _expression_structure_metrics(expression) -> dict[str, float]:
-    protected = {
-        "protected_div", "protected_log", "protected_sqrt",
-        "protected_asin", "protected_acos",
-    }
-    nodes = list(_walk_expression(expression))
-    operators = [node for node in nodes if node.kind == "op"]
-    cancellations = 0
-    protected_chains = 0
-    weighted = 0.0
-    for node in operators:
-        op = get_op(int(node.op_id))
-        weighted += float(op.cost)
-        if (
-            op.name in {"sub", "protected_div"}
-            and len(node.children) == 2
-            and node.children[0] == node.children[1]
-        ):
-            cancellations += 1
-        for child in node.children:
-            if child.kind == "op" and op.name in protected:
-                protected_chains += int(get_op(int(child.op_id)).name in protected)
-    return {
-        "depth": float(expression.depth),
-        "complexity": float(expression.complexity),
-        "weighted_complexity": float(weighted),
-        "protected_operator_count": float(sum(
-            get_op(int(node.op_id)).name in protected for node in operators
-        )),
-        "protected_chain_count": float(protected_chains),
-        "cancellation_count": float(cancellations),
-    }
-
-
 def _decoded_route_confidence(spec, probability: torch.Tensor, decoded) -> dict[str, float]:
     """Confidence of the one fiber actually selected by hard decoding.
 
@@ -470,15 +435,14 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
     objective_name = str(cfg["algorithm"])
     model = _make_model(objective_name, model_cfg, device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=float(cfg.get("train", {}).get("lr", 3.0e-4)))
-    task_splits = {
-        split: load_symbolicgpt_subset_tasks(data_root, splits=(split,), rng=random.Random(seed + idx))
-        for idx, split in enumerate(("train", "val", "test"))
-    }
+    train_tasks = load_symbolicgpt_subset_tasks(
+        data_root, splits=("train",), rng=random.Random(seed),
+    )
     cache_tag = str(cfg.get("cache_tag", run_tag))
     cache_root = Path(cfg.get("cache_root", "data/cache/graph_flow")) / cache_tag
     cache_cfg = cfg.get("reference", {})
     train_caches = _load_or_build_caches(
-        task_splits["train"], "train", cache_root, cache_cfg, cfg.get("graph", {}), seed,
+        train_tasks, "train", cache_root, cache_cfg, cfg.get("graph", {}), seed,
         limit=cfg.get("data", {}).get("train_limit"),
         allow_gt_bootstrap=objective_name == RLFM_ALGORITHM,
     )
@@ -642,10 +606,7 @@ def _run(cfg: dict, *, profile_only: bool = False) -> dict:
         with (diagnostics / "train_samples.jsonl").open("w") as handle:
             for row in train_eval["samples"]:
                 handle.write(json.dumps(row) + "\n")
-    eval_caches = _load_or_build_caches(
-        task_splits["test"], "test", cache_root, cache_cfg, cfg.get("graph", {}), seed + 10_000,
-        limit=cfg.get("data", {}).get("test_limit"), allow_gt_bootstrap=False,
-    )
+    _, _, _, eval_caches = load_task_caches(cfg, split="test")
     evaluation = evaluate(
         model, eval_caches, model_cfg, cfg, device, seed=seed + 20_000,
         progress_path=diagnostics / "eval_progress.json",
@@ -672,7 +633,6 @@ def _run_eval_only(cfg: dict) -> dict:
     seed = int(cfg.get("seed", 20260713))
     runtime = cfg.get("runtime", {})
     device = _resolve_device(runtime.get("device", "auto"))
-    data_root = _ensure_dataset(cfg.get("data", {}))
     run_tag = str(cfg.get("run_tag", f"initial_temp_seed{seed}"))
     out = Path(cfg.get("results_root", "runs/rlfm")) / run_tag
     diagnostics = out / "diagnostics"
@@ -689,13 +649,7 @@ def _run_eval_only(cfg: dict) -> dict:
         raise ValueError(f"checkpoint algorithm {objective_name!r} does not match entry {cfg['algorithm']!r}")
     model = _make_model(objective_name, model_cfg, device)
     _load_graph_state_compat(model, checkpoint["model"])
-    tasks = load_symbolicgpt_subset_tasks(data_root, splits=("test",), rng=random.Random(seed + 2))
-    cache_tag = str(cfg.get("cache_tag", run_tag))
-    cache_root = Path(cfg.get("cache_root", "data/cache/graph_flow")) / cache_tag
-    caches = _load_or_build_caches(
-        tasks, "test", cache_root, cfg.get("reference", {}), cfg.get("graph", {}), seed + 10_000,
-        limit=cfg.get("data", {}).get("test_limit"), allow_gt_bootstrap=False,
-    )
+    _, _, _, caches = load_task_caches(cfg, split="test")
     evaluation = evaluate(
         model, caches, model_cfg, cfg, device, seed=seed + 20_000,
         progress_path=diagnostics / "eval_progress.json",
@@ -1142,7 +1096,6 @@ def _per_graph_bridge_loss(batch, prediction, target, active, *, inactive_weight
 
 def _shuffle_context_like(context, caches, graph_groups, *, probe_count: int):
     """Swap task observations without changing packed graph/context shapes."""
-    batch_size = len(graph_groups)
     probes = int(context.probe_x.shape[1])
     max_vars = int(context.probe_x.shape[2])
     max_points = int(context.set_x.shape[1])
@@ -1293,6 +1246,7 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
     steps = int(cfg.get("eval", {}).get("ode_steps", 4))
     generator = torch.Generator().manual_seed(int(seed))
     samples = []
+    heldout = []
     learned_success = prior_success = shuffled_success = 0
     adapted_success = 0
     learned_best = []
@@ -1319,8 +1273,6 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
     adapted_inactive_drift_ratios = []
     gt_active_probabilities = []
     gt_active_matches = []
-    assigned_active_probabilities = []
-    assigned_active_matches = []
     reward_best_r2 = []
     reward_best_probabilities = []
     reward_best_matches = []
@@ -1613,6 +1565,11 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
                     != int(torch.argmax(local_shuffled[rb:re]))
                 )
             condition_argmax_change.append(_mean(changed))
+        # The rollout metrics below remain observed-data diagnostics. Compare
+        # methods only using the frozen selection on the shared test split.
+        if hasattr(cache, "eval_x"):
+            selected = score_selected(spec, adapted_rows, cache.eval_x, cache.eval_y)
+            heldout.append(dict(selected, task_id=cache.task_id))
         pb = max(row.fitted_r2 for row in prior_rows)
         lb = max(row.fitted_r2 for row in learned_rows)
         sb = max(row.fitted_r2 for row in shuffled_rows)
@@ -1641,7 +1598,7 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
                 "raw_r2": row.raw_r2,
                 "valid": row.valid,
                 "active_rows": len(local_decoded.active_rows),
-                "structure": _expression_structure_metrics(local_decoded.expression),
+                "structure": expression_structure_metrics(local_decoded.expression),
                 "route_confidence": _decoded_route_confidence(
                     spec,
                     probs[
@@ -1750,6 +1707,8 @@ def evaluate(model, caches, model_cfg, cfg, device, *, seed: int, progress_path:
         "samples": samples,
         "summary": {
             "task_count": len(caches),
+            "heldout": summarize_scores(heldout) if heldout else None,
+            "heldout_predictions": heldout,
             "particles": k,
             "learned_task_success_rate": learned_success / n,
             "adaptation_enabled": adaptation_enabled,
@@ -1821,7 +1780,7 @@ def _record_edge_snapshot(
     target_active=None,
 ):
     for graph_id in range(batch.num_graphs):
-        rb, re = int(batch.graph_row_ptr[graph_id]), int(batch.graph_row_ptr[graph_id + 1])
+        rb = int(batch.graph_row_ptr[graph_id])
         eb, ee = int(batch.graph_edge_ptr[graph_id]), int(batch.graph_edge_ptr[graph_id + 1])
         local = probs[eb:ee]
         spec = batch.specs[graph_id]
@@ -1936,104 +1895,6 @@ def _target_edge_metrics(spec, probs, decoded):
     return _mean(selected_prob), _mean(matches), first_wrong
 
 
-def _load_or_build_caches(
-    tasks, split, root, reference_cfg, graph_cfg, seed, limit=None, *, allow_gt_bootstrap: bool = False,
-):
-    split_dir = root / split
-    split_dir.mkdir(parents=True, exist_ok=True)
-    out = []
-    selected = tasks if limit is None else tasks[: int(limit)]
-    shared_banks = {}
-    shared_count = int(reference_cfg.get("shared_bank_size", 0))
-    if shared_count > 0:
-        bank_seed = int(reference_cfg.get("shared_bank_seed", 0))
-        sampler = str(reference_cfg.get("candidate_sampler", "uniform"))
-        for num_vars in sorted({int(task.X_train.shape[1]) for task in selected}):
-            spec = build_graph_spec(num_vars, **graph_cfg)
-            generator = torch.Generator().manual_seed(bank_seed + num_vars * 7919)
-            shared_banks[num_vars] = (
-                sample_structured_candidate_choices(spec, shared_count, generator)
-                if sampler == "structured" else sample_candidate_choices(spec, shared_count, generator)
-            )
-    for idx, task in enumerate(selected):
-        task_name = str(task.name)
-        task_stem = Path(task_name).name.replace(".json", "")
-        task_hash = hashlib.sha256(task_name.encode("utf-8")).hexdigest()[:12]
-        path = split_dir / f"{task_stem}_{task_hash}.pt"
-        legacy_path = split_dir / f"task_{idx:06d}.pt"
-        x = torch.tensor(task.X_train, dtype=torch.float32)
-        y = torch.tensor(task.y_train, dtype=torch.float32)
-        spec = build_graph_spec(int(x.shape[1]), **graph_cfg)
-        def safe_load(candidate):
-            if not candidate.exists():
-                return None
-            try:
-                return torch.load(candidate, map_location="cpu", weights_only=False)
-            except (EOFError, OSError, RuntimeError):
-                return None
-
-        def atomic_save(value, destination):
-            temporary = destination.with_suffix(
-                destination.suffix + f".{os.getpid()}.tmp"
-            )
-            torch.save(value, temporary)
-            temporary.replace(destination)
-
-        cache = safe_load(path)
-        if cache is None and legacy_path.exists():
-            legacy = safe_load(legacy_path)
-            if legacy is not None and str(getattr(legacy, "task_id", "")) == task_name:
-                cache = legacy
-        compatible = cache is not None and (
-            str(getattr(cache, "task_id", "")) == task_name
-            and tuple(cache.x.shape) == tuple(x.shape)
-            and tuple(cache.y.shape) == tuple(y.shape)
-            and torch.allclose(cache.x, x)
-            and torch.allclose(cache.y, y)
-            and cache.diagnostics.get("graph_signature") == spec.graph_signature
-            and cache.diagnostics.get("cache_schema") == "graph_flow_complete_dag_v3"
-            and len(cache.candidates) == int(reference_cfg.get("candidate_count", 64))
-            and (
-                not allow_gt_bootstrap
-                or (
-                    bool(cache.diagnostics.get("bootstrap_requested", False))
-                    and float(cache.diagnostics.get("bootstrap_min_fitted_r2", -1.0))
-                    == float(reference_cfg.get("gt_min_fitted_r2", 0.999))
-                )
-            )
-        )
-        if compatible and not path.exists():
-            atomic_save(cache, path)
-        if not compatible:
-            bootstrap_expression = None
-            if allow_gt_bootstrap and task.expression:
-                try:
-                    bootstrap_expression = parse_formula(
-                        task.expression, [f"x{i}" for i in range(int(x.shape[1]))],
-                    )
-                except Exception:
-                    bootstrap_expression = None
-            cache = build_task_candidate_cache(
-                task.name, spec, x, y,
-                candidate_count=int(reference_cfg.get("candidate_count", 64)),
-                candidate_choices=shared_banks.get(int(x.shape[1])),
-                bootstrap_expression=bootstrap_expression,
-                bootstrap_family_size=int(reference_cfg.get("gt_family_size", 8)),
-                bootstrap_min_fitted_r2=float(reference_cfg.get(
-                    "gt_min_fitted_r2", 0.999,
-                )),
-                seed=int(seed) + idx * 1009,
-            )
-            cache.diagnostics["ground_truth"] = task.expression or ""
-            cache.diagnostics["candidate_sampler"] = str(reference_cfg.get("candidate_sampler", "uniform"))
-            cache.diagnostics["bootstrap_requested"] = bool(
-                allow_gt_bootstrap and task.expression
-            )
-            atomic_save(cache, path)
-        out.append(cache)
-    return out
-
-
 def _cache_summary(caches):
     rows = [cache.diagnostics for cache in caches]
     return {
@@ -2049,32 +1910,6 @@ def _cache_summary(caches):
             row.get("bootstrap_fitted_r2", -1.0) for row in rows if row.get("bootstrap_available", False)
         ),
     }
-
-
-def _ensure_dataset(data_cfg: dict) -> Path:
-    root = Path(data_cfg.get("root", "data/generated/symbolicgpt_mixedvars_2000_200_200"))
-    if not (root / "manifest.json").exists():
-        generate_symbolicgpt_subset(SymbolicGPTSubsetConfig(
-            root=root,
-            train_count=int(data_cfg.get("train_count", 2000)),
-            val_count=int(data_cfg.get("val_count", 200)),
-            test_count=int(data_cfg.get("test_count", 200)),
-            num_vars=int(data_cfg.get("num_vars_max", 5)),
-            num_vars_min=int(data_cfg.get("num_vars_min", 1)),
-            num_vars_max=int(data_cfg.get("num_vars_max", 5)),
-            num_points=int(data_cfg.get("num_points", 100)),
-            max_depth=int(data_cfg.get("max_depth", 4)),
-            seed=int(data_cfg.get("seed", 20260713)),
-            depth_balanced=bool(data_cfg.get("depth_balanced", False)),
-        ))
-    return root
-
-
-def _resolve_device(value) -> torch.device:
-    text = str(value)
-    if text == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    return torch.device(text)
 
 
 def _mean(values) -> float:

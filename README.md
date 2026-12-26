@@ -4,75 +4,60 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-%E2%89%A52.5-ee4c2c.svg)](https://pytorch.org/)
 [![Paper](https://img.shields.io/badge/paper-PDF-b31b1b.svg)](https://github.com/RoseTTeNbl/SemanticFlowSR/releases/latest/download/paper.pdf)
 
-Official implementation of **Semantic Latent Flow Matching (SLFM)**, a
-flow-matching method that generates symbolic expressions on a product of
-categorical probability simplices while matching a task-conditioned velocity
-in a semantic latent space.
+This repository implements **Semantic Latent Flow Matching (SLFM)** and the
+reward-weighted RLFM baseline for symbolic regression on a graph of categorical
+choices. The [paper](paper/main.pdf) and [technical supplement](paper/SLFM_Technical_Supplement.pdf)
+describe the original study.
 
-This public repository contains two algorithms:
-
-- **SLFM (ours):** GT-supervised causal reference pretraining followed by an
-  analytic semantic-exchange stage and GT-free task adaptation.
-- **RLFM:** the reward-weighted flow-matching comparison baseline on the same
-  graph representation.
-
-> Paper: [Semantic Latent Flow Matching on Discrete Probability Simplices for
-> Symbolic Regression](https://github.com/RoseTTeNbl/SemanticFlowSR/releases/latest/download/paper.pdf)
+This revision evaluates frozen predictions on unseen points. See the
+[protocol and migration notes](REPRODUCING.md#evaluation-protocol) before
+comparing a run with earlier results.
 
 ## Method
 
-```mermaid
-flowchart LR
-    D[Task observations X, y] --> T[Analytic target direction]
-    Q[Categorical graph simplex q_t] --> R[Reference velocity field]
-    Q --> C[Finite semantic chart]
-    C --> U[Latent target velocity]
-    T --> U
-    U --> E[Exact semantic exchange loss]
-    R --> V[Single simplex velocity field]
-    E --> V
-    V --> O[ODE rollout on Fisher sphere]
-    O --> P[Decoded expression population]
-    P --> A[Task adaptation and final expression]
-```
+For each task, the reference network conditions on observed input-output
+pairs and transports random graph probabilities on the Fisher sphere.
+The default SLFM evaluator builds a support set from decoded particles
+and cross-entropy search, then applies analytic semantic refinement.
+RLFM uses the same graph representation and a reward-weighted training loss.
 
-SLFM never decodes a latent vector through a separate generative model. The
-network parameterizes one legal simplex velocity; its semantic pushforward is
-matched to the latent target velocity. At test time, `(X, y)` defines the
-semantic direction, while support expressions are used only to estimate the
-local chart.
+Stage 0 trains the reference network on known expressions. Stage 1 freezes
+the backbone and trains a correction head that requires support features.
+The default rollout **does not supply those features**, so the head contributes
+zero during deployment. Report the effect of analytic refinement separately
+from any evidence for a learned correction. The summary records the loaded
+head count and whether the rollout supplied support features.
 
 ## Installation
 
 ```bash
-git clone https://github.com/RoseTTeNbl/SemanticFlowSR.git
-cd SemanticFlowSR
+# From the checkout containing this README
 conda env create -f environment.yml
 conda activate slfm
 ```
 
-For an existing CUDA-enabled PyTorch environment:
+An existing PyTorch environment can also use the editable install.
 
 ```bash
 pip install -e '.[dev]'
 ```
 
-## Five-minute smoke test
+## Smoke test
 
 The smoke command generates a tiny synthetic dataset, constructs the fixed
-semantic metric, trains SLFM and RLFM, and evaluates both:
+semantic metric, trains SLFM and RLFM, and evaluates both.
 
 ```bash
 python scripts/reproduce.py smoke --device cuda
 ```
 
-CPU execution is supported for this small test:
+CPU execution is supported for this small test.
 
 ```bash
 python scripts/reproduce.py smoke --device cpu
 ```
 
-## Reproduce the paper experiments
+## Run the benchmark pipeline
 
 ```bash
 # 1. Generate the 2,000/200/200 depth-balanced dataset and Classic-34 tasks.
@@ -91,26 +76,28 @@ Or execute the complete pipeline:
 python scripts/reproduce.py all --device cuda
 ```
 
-Outputs are written under `runs/`; datasets, caches, checkpoints, and outputs
-are intentionally excluded from Git. See [REPRODUCING.md](REPRODUCING.md) for
+The scripts write to `runs/`. Git ignores generated data, caches, checkpoints
+and results. See [REPRODUCING.md](REPRODUCING.md) for
 individual commands, expected files, evaluation protocol, and hardware notes.
 
 ## Repository layout
 
 ```text
+references/papers/       Reading list and local copies of external papers
 configs/                 Public SLFM/RLFM train and evaluation configs
 scripts/                 Data, training, evaluation, and reproduction CLIs
 semflow_sr/data/         Synthetic and Classic-34 task loaders
 semflow_sr/graph_flow/   Shared graph simplex, SLFM, and RLFM implementations
+semflow_sr/eval/         Frozen prediction scoring and symbolic metrics
 semflow_sr/sr/           Symbolic AST, parser, evaluator, and protected operators
 tests/                   Unit and smoke tests for the retained public paths
 ```
 
 ## Evaluation protocol
 
-- Numerical recovery uses held-out `R²` after affine coefficient fitting.
-- Strict success is `R² > 0.95`.
-- Structure reporting includes skeleton equivalence, operator dependencies,
-  complexity, validity, and per-task expressions.
-- Training may use GT expressions only for the declared reference warm-up.
-  Validation and test-time SLFM support construction never receives GT routes.
+- Fit coefficients and select the graph using only observed points.
+- Score the fixed prediction on the full test split. Report raw R², its
+  positive part, and the fraction of tasks with R² greater than 0.95.
+- Report structure for that same graph before its affine readout.
+- Count failed tasks in the denominators for success, positive-part R²,
+  skeleton match, and simplified symbolic equivalence.

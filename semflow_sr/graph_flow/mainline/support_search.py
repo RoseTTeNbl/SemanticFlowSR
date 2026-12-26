@@ -10,6 +10,7 @@ from ..data import GraphCandidate, evaluate_candidate
 from ..executor import decode_choices, execute_hard_choice_batch
 from ..spec import GraphSpec
 from .semantic_metric import canonical_semantic_probe
+from ...eval.metrics import expression_structure_metrics
 from ...sr.ast import Expr
 from ...sr.ops import NAME_TO_ID, get_op
 
@@ -361,44 +362,6 @@ def expand_support_by_semantic_composition(
         evaluated_count=len(raw_choices),
         improving_fibers=int(improving),
     )
-
-
-def expression_structure_metrics(expression) -> dict[str, float]:
-    """Measure the pathologies seen in decoded multi-layer expressions."""
-    protected = {
-        "protected_div", "protected_log", "protected_sqrt",
-        "protected_asin", "protected_acos",
-    }
-
-    def visit(node, parent_protected: bool = False):
-        if node.kind != "op":
-            return 0.0, 0, 0, 0
-        op = get_op(int(node.op_id))
-        weighted = float(op.cost)
-        protected_count = int(op.name in protected)
-        protected_chain = int(parent_protected and op.name in protected)
-        cancellation = int(
-            op.name in {"sub", "protected_div"}
-            and len(node.children) == 2
-            and node.children[0] == node.children[1]
-        )
-        for child in node.children:
-            child_values = visit(child, op.name in protected)
-            weighted += child_values[0]
-            protected_count += child_values[1]
-            protected_chain += child_values[2]
-            cancellation += child_values[3]
-        return weighted, protected_count, protected_chain, cancellation
-
-    weighted, protected_count, protected_chain, cancellation = visit(expression)
-    return {
-        "depth": float(expression.depth),
-        "complexity": float(expression.complexity),
-        "weighted_complexity": float(weighted),
-        "protected_operator_count": float(protected_count),
-        "protected_chain_count": float(protected_chain),
-        "cancellation_count": float(cancellation),
-    }
 
 
 def _structure_penalty(
